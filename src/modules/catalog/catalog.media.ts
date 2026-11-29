@@ -104,7 +104,8 @@ export async function loadMediaOfferings(user: any) {
       .filter((p: any) => (p.category ? p.category === 'media' : !/open house|for sale|directional/i.test(String(p.title || ''))))
       .filter((p: any) => canSee(user, p.visibility, p.agents, p.offices))
       .map(fromPackage),
-    extras: visibleServices.filter((s) => s.group === 'extra'),
+    // "A La Carte Services": every individual service from Items & Pricing → Services can also be added on its own.
+    extras: visibleServices,
     addOns: addOns.map(
       (a): MediaOffering => ({
         id: a.id,
@@ -140,19 +141,22 @@ export async function resolveMediaSelection(raw: any, user: any) {
     });
   const pkg = pick(offers.packages, ids(sel.packageId).slice(0, 1));
   const services = pick([...offers.photography, ...offers.videography], ids(sel.serviceIds));
-  const extras = pick(offers.extras, ids(sel.extraServiceIds));
+  // A service already chosen as the main service is not charged twice as an a la carte item.
+  const extras = pick(offers.extras, ids(sel.extraServiceIds).filter((id) => !services.some((s) => s.id === id)));
   const addOns = pick(offers.addOns, ids(sel.addOnIds));
   if (pkg.length + services.length === 0) {
     throw new AppError('Choose a photography or videography service, or a media package.', 400);
   }
-  const lines = [...pkg, ...services, ...extras, ...addOns].map((o) => ({
+  const line = (o: MediaOffering, timed: boolean) => ({
     id: o.id,
     kind: o.kind,
     group: o.group,
     name: o.name,
     price: o.price,
-    durationMinutes: o.group === 'extra' || o.group === 'addon' ? 0 : o.durationMinutes,
-  }));
+    durationMinutes: timed ? o.durationMinutes : 0,
+  });
+  // Only the package and the main services take onsite time; a la carte items and add-ons are priced only.
+  const lines = [...pkg.map((o) => line(o, true)), ...services.map((o) => line(o, true)), ...extras.map((o) => line(o, false)), ...addOns.map((o) => line(o, false))];
   return {
     packageId: pkg[0]?.id || '',
     serviceIds: services.map((s) => s.id),

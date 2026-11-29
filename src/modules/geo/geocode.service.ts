@@ -50,6 +50,14 @@ export function pickBest(features: any[], address: string): GeocodeResult | null
   return (local.length ? local.sort((a, b) => rank[a.precision] - rank[b.precision]) : results)[0] || null;
 }
 
+/** Looser searches for an address Photon cannot match as written: its ZIP code, then its last two comma parts (city, state). */
+export function looserQueries(address: string): string[] {
+  const zip = (address.match(/\b\d{5}\b/g) || []).pop();
+  const parts = address.split(',').map((p) => p.trim()).filter(Boolean);
+  const tail = parts.length > 2 ? parts.slice(-2).join(', ') : '';
+  return [zip, tail].filter((q): q is string => !!q && q !== address);
+}
+
 /**
  * Looks an address up and returns the best match with its precision, or null when Photon found nothing.
  * Throws when Photon itself fails (timeout, rate limit): failures are never cached, real misses are cached for a day.
@@ -63,7 +71,18 @@ export async function geocodeAddress(rawAddress: string): Promise<GeocodeResult 
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
 
-  const value = pickBest(await photonSearch(address, 5), address);
+  let value = pickBest(await photonSearch(address, 5), address);
+  if (!value) {
+    // OpenStreetMap often lacks the exact house number or street. Fall back to the ZIP, then to the city/state, and pin
+    // the area (flagged precision "area") instead of leaving the address unmapped.
+    for (const q of looserQueries(address)) {
+      const found = pickBest(await photonSearch(q, 5), q);
+      if (found) {
+        value = { ...found, precision: 'area' };
+        break;
+      }
+    }
+  }
   if (cache.size > 2000) cache.clear();
   cache.set(key, { at: Date.now(), value });
   return value;

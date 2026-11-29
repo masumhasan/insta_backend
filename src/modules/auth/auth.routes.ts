@@ -13,6 +13,8 @@ import {
   changePassword,
 } from './auth.controller';
 import { authenticate } from '../../middlewares/auth.middleware';
+import { getTerms, acceptTerms } from './auth.terms';
+import { exchangeImpersonation, endImpersonation, blockWhenImpersonating } from '../admin/impersonation.controller';
 
 const router = Router();
 
@@ -29,7 +31,11 @@ router.post('/reset-password', limiter(10, 15), resetPassword);
 router.post('/sign-up', limiter(10, 60), signUp);
 router.get('/me', authenticate, getMe);
 router.patch('/profile', authenticate, updateProfile);
-router.post('/change-password', authenticate, changePassword);
+router.post('/change-password', authenticate, blockWhenImpersonating('change the password'), changePassword);
+router.post('/impersonation/exchange', limiter(20, 15), exchangeImpersonation);
+router.post('/impersonation/end', authenticate, endImpersonation);
+router.get('/terms', authenticate, getTerms);
+router.post('/accept-terms', authenticate, acceptTerms);
 
 export const authRoutes = router;
 

@@ -3,21 +3,21 @@ import { AppError } from '../../utils/apiError';
 /**
  * How a rider is mounted decides which visualizer slots it can go in (slot keys as in order.postSetups.ts):
  * - No Grommets          → Top Rider 1 only            (top1)
- * - Top Grommets Only    → Bottom Rider only           (bottom)
- * - Top/Bottom Grommets  → Top Rider 2 or Bottom Rider (top2, bottom)
+ * - Top Grommets Only    → Bottom Rider 1 or 2         (bottom, bottom2)
+ * - Top/Bottom Grommets  → Top Rider 2 or Bottom Rider 1 (top2, bottom)
  * Riders without a mount type saved are not restricted. Mirrored in the portals' `helpers/riderMount.ts`.
  */
 export const RIDER_MOUNT_TYPES = ['No Grommets', 'Top Grommets Only', 'Top/Bottom Grommets'] as const;
 export type RiderMountType = (typeof RIDER_MOUNT_TYPES)[number];
-export type RiderSlotKey = 'top1' | 'main' | 'bottom' | 'top2';
+export type RiderSlotKey = 'top1' | 'top2' | 'main' | 'bottom' | 'bottom2';
 
 export const RIDER_MOUNT_SLOTS: Record<RiderMountType, RiderSlotKey[]> = {
   'No Grommets': ['top1'],
-  'Top Grommets Only': ['bottom'],
+  'Top Grommets Only': ['bottom', 'bottom2'],
   'Top/Bottom Grommets': ['top2', 'bottom'],
 };
 
-const ALL_RIDER_SLOTS: RiderSlotKey[] = ['top1', 'bottom', 'top2'];
+const ALL_RIDER_SLOTS: RiderSlotKey[] = ['top1', 'top2', 'bottom', 'bottom2'];
 
 const matchMount = (v: unknown): RiderMountType | undefined => {
   const s = String(v ?? '').trim().toLowerCase();

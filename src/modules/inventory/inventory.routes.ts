@@ -37,7 +37,8 @@ router.get('/:id/qr', getInventoryQr);
 router.get('/:id/qr-svg', getInventoryQrSvg);
 router.get('/:id/label-pdf', getInventoryLabelPdf);
 router.patch('/:id', stockWriters, updateInventoryItem);
-router.delete('/:id', stockWriters, deleteInventoryItem);
+// Only the platform Admin can delete an item for good; the Sign Company (and warehouse) mark it Inactive instead.
+router.delete('/:id', authorizeRoles('Admin'), deleteInventoryItem);
 router.patch('/:id/adjust', stockWriters, adjustStock);
 router.post('/:id/units', stockWriters, generateInventoryUnits);
 router.patch('/:id/units/:unit', fieldTeam, updateInventoryUnit);

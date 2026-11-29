@@ -5,6 +5,7 @@ import { NotificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/apiError';
 import { formatUsDate } from '../../utils/formatUsDate';
 import { isOrderVisibleToUser } from './order.service';
+import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
 
 const findOrderOrThrow = async (id: string) => {
   const order = await Order.findOne({
@@ -374,18 +375,18 @@ export class OrderLifecycleService {
         return matchSearch && matchStart && matchEnd;
       });
 
-    const byServiceMap = new Map<string, { service: string; total: number; count: number }>();
-    for (const item of mapped) {
-      const curr = byServiceMap.get(item.serviceName) || { service: item.serviceName, total: 0, count: 0 };
-      curr.total += item.amount;
-      curr.count += 1;
-      byServiceMap.set(item.serviceName, curr);
-    }
+    const orderById = new Map(orders.map((o: any) => [String(o._id), o]));
+    const breakdown = await buildRevenueBreakdown(
+      mapped.map((r) => {
+        const order: any = orderById.get(r.id) || {};
+        return { type: r.serviceName, agent: r.agent, agentId: String(order.agentId || ''), billed: r.amount, received: isReceived(r.paymentStatus), order };
+      })
+    );
 
     return {
       records: mapped,
       totalRevenue: mapped.reduce((s, r) => s + r.amount, 0),
-      byService: Array.from(byServiceMap.values()),
+      ...breakdown,
     };
   }
 }

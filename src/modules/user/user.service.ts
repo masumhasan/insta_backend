@@ -214,7 +214,10 @@ export class UserService {
     if (payload.staffRole !== undefined) user.staffRole = payload.staffRole;
     if (payload.parentAgentId !== undefined) user.parentAgentId = payload.parentAgentId;
     if (payload.paymentMethodPreference !== undefined) {
-      user.paymentMethodPreference = payload.paymentMethodPreference;
+      // Older screens sent "Invoice Later" / "Credit Card"; the stored values are invoice_later / credit_card.
+      const pref = String(payload.paymentMethodPreference || '').trim().toLowerCase().replace(/\s+/g, '_');
+      if (!['credit_card', 'invoice_later', ''].includes(pref)) throw new AppError('Payment preference must be credit_card or invoice_later.', 400);
+      user.paymentMethodPreference = pref as 'credit_card' | 'invoice_later' | '';
     }
     if (payload.lastContactDate !== undefined) {
       user.lastContactDate = payload.lastContactDate;

@@ -155,7 +155,7 @@ const itemsToUpsert = [
   // Posts
   {
     product: 'Standard 4x4 Vinyl Post (White, 7ft)',
-    itemType: 'Sign post',
+    itemType: 'Sign Post',
     size: '7 feet',
     owner: 'Instapost Logistics',
     available: 50,
@@ -168,7 +168,7 @@ const itemsToUpsert = [
   },
   {
     product: 'Heavy Duty Metal Frame Post (Black, 3ft)',
-    itemType: 'Sign post',
+    itemType: 'Sign Post',
     size: '3 feet',
     owner: 'Instapost Logistics',
     available: 45,
@@ -181,7 +181,7 @@ const itemsToUpsert = [
   },
   {
     product: 'Wood Textured PVC Post (Navy Blue, 6ft)',
-    itemType: 'Sign post',
+    itemType: 'Sign Post',
     size: '6 feet',
     owner: 'Instapost Logistics',
     available: 30,
@@ -194,7 +194,7 @@ const itemsToUpsert = [
   },
   {
     product: 'Wood Textured PVC Post (Black, 6ft)',
-    itemType: 'Sign post',
+    itemType: 'Sign Post',
     size: '6 feet',
     owner: 'Instapost Logistics',
     available: 35,
@@ -207,7 +207,7 @@ const itemsToUpsert = [
   },
   {
     product: 'Wall / Fence Mount Bracket (No Post)',
-    itemType: 'Sign post',
+    itemType: 'Sign Post',
     size: 'Standard Mount',
     owner: 'Instapost Logistics',
     available: 60,
@@ -261,7 +261,7 @@ async function seedFullInventory() {
   );
   await Inventory.updateMany(
     { product: { $regex: /post/i }, itemType: { $exists: false } },
-    { $set: { itemType: 'Sign post' } }
+    { $set: { itemType: 'Sign Post' } }
   );
   await Inventory.updateMany(
     { product: { $regex: /panel/i }, itemType: { $exists: false } },

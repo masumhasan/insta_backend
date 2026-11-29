@@ -6,6 +6,8 @@ import { User, IUserDocument } from '../modules/auth/user.model';
 
 export interface AuthRequest extends Request {
   user?: IUserDocument;
+  /** Real Admin id when this request comes from an "act as a Sign Company" session. */
+  impersonatedBy?: string;
 }
 
 export const authenticate = async (
@@ -29,7 +31,7 @@ export const authenticate = async (
       return next(new AppError('Authentication required. Please sign in.', 401));
     }
 
-    const decoded = jwt.verify(token, config.jwt.secret) as { id: string };
+    const decoded = jwt.verify(token, config.jwt.secret) as { id: string; imp?: string };
     const user = await User.findById(decoded.id);
 
     if (!user) {
@@ -38,6 +40,14 @@ export const authenticate = async (
 
     if (user.status === 'blocked') {
       return next(new AppError('Your account has been suspended. Please contact support.', 403));
+    }
+
+    if (decoded.imp) {
+      const admin = await User.findById(decoded.imp).select('role status');
+      if (!admin || admin.role !== 'Admin' || admin.status === 'blocked') {
+        return next(new AppError('The acting session is no longer valid.', 401));
+      }
+      req.impersonatedBy = decoded.imp;
     }
 
     req.user = user;
@@ -65,9 +75,15 @@ export const optionalAuthenticate = async (
         ? authHeader.split(' ')[1]
         : authHeader || req.cookies?.token || '';
     if (token) {
-      const decoded = jwt.verify(token, config.jwt.secret) as { id: string };
+      const decoded = jwt.verify(token, config.jwt.secret) as { id: string; imp?: string };
       const user = await User.findById(decoded.id);
-      if (user && user.status !== 'blocked') req.user = user;
+      if (user && user.status !== 'blocked') {
+        req.user = user;
+        if (decoded.imp) {
+          const admin = await User.findById(decoded.imp).select('role status');
+          if (admin && admin.role === 'Admin' && admin.status !== 'blocked') req.impersonatedBy = decoded.imp;
+        }
+      }
     }
   } catch {
     // Ignore optional auth failures; downstream handlers treat req.user as anonymous

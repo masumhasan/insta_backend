@@ -12,9 +12,13 @@ import { assertFieldStatusChange, assignedStatusFor, isFieldUser, nextStatuses, 
 import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignApproval, notifyDesignRequested } from './order.designApproval';
 import { Coupon } from '../catalog/coupon.model';
 import { canRescheduleFor, computeDaysInField } from './order.dates';
+import { renewalsForOrder } from './order.renewal';
 import { listOrders } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
 import { prepareMediaOrder } from './order.mediaBooking';
+import { priceOtherServices } from './order.otherServices';
+import { assertBillingAllowed } from './order.billing';
+import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
 
 /** Money and payment fields: only staff may set or change them after an order exists. */
 const MONEY_FIELDS = ['totalAmount', 'price', 'subtotal', 'discountAmount', 'rushFee', 'taxAmount', 'paymentStatus', 'paymentMethod'];
@@ -333,7 +337,12 @@ export class OrderService {
     if (!(await isOrderVisibleToUser(order, currentUser))) {
       throw new AppError('Access forbidden for this order.', 403);
     }
-    return { ...formatOrder(order), nextStatuses: nextStatuses(order, currentUser), canReschedule: canRescheduleFor(order, currentUser) };
+    return {
+      ...formatOrder(order),
+      nextStatuses: nextStatuses(order, currentUser),
+      canReschedule: canRescheduleFor(order, currentUser),
+      renewals: await renewalsForOrder(order),
+    };
   }
 
   static async createOrder(rawPayload: any, currentUser?: any) {
@@ -388,13 +397,21 @@ export class OrderService {
       const mediaSubtotal = await prepareMediaOrder(payload, currentUser);
       if (!staffOrder) payload.subtotal = mediaSubtotal;
     }
+    // Other Services from the order form: each ticked service is an "Other Services" add-on, priced from the catalog.
+    if ((TYPE_ALIASES[payload.type] || payload.type) === 'Other Services' && Array.isArray(specsIn.services) && specsIn.services.length) {
+      const other = await priceOtherServices(specsIn.services, currentUser);
+      payload.specifications = { ...(payload.specifications || specsIn), services: other.services };
+      if (!staffOrder) payload.subtotal = other.subtotal;
+    }
     // Customer orders are priced on the server (fees, tax and coupon come from settings and the coupon table).
     // Staff may enter a custom total, but it must still be present and valid.
-    const priced = staffOrder ? null : await priceCustomerOrder(payload, paymentMethod, TYPE_ALIASES[payload.type] || payload.type || 'Installation');
+    const priced = staffOrder ? null : await priceCustomerOrder(payload, paymentMethod, TYPE_ALIASES[payload.type] || payload.type || 'Installation', { user: currentUser, specs: payload.specifications });
     if (staffOrder && !hasExplicitTotal && !hasPrice) throw new AppError('Order total is required.', 400);
     const numericTotal = priced ? priced.totalAmount : hasExplicitTotal ? Number(payload.totalAmount) : parsedFromPrice;
     if (!(numericTotal >= 0)) throw new AppError('Order total must be zero or more.', 400);
     if (!String(payload.address || '').trim()) throw new AppError('Address is required.', 400);
+    // Prepaid / Invoice Later are only for customers the sign company activated (see order.billing.ts).
+    const prepaidAccountId = await assertBillingAllowed(paymentMethod, payload, currentUser);
 
     let resolvedParentAgentId = payload.parentAgentId || currentUser?.parentAgentId || '';
     if (payload.agentId && !resolvedParentAgentId && /^[0-9a-fA-F]{24}$/.test(String(payload.agentId))) {
@@ -433,6 +450,9 @@ export class OrderService {
       if (g) geoSpecs = { lat: g.lat, lng: g.lng, geoPrecision: g.precision, geoFor: String(payload.address) };
     }
 
+    // Prepaid: the total is taken from the balance in one atomic step right before the order is saved (not for a hold).
+    const paidFromBalance = prepaidAccountId && !/^on hold$/i.test(String(payload.status || ''));
+    const balanceAfterCents = paidFromBalance ? await deductPrepaid(prepaidAccountId, numericTotal) : 0;
     const order = await Order.create({
       orderNumber,
       type: TYPE_ALIASES[payload.type] || payload.type || 'Installation',
@@ -451,7 +471,7 @@ export class OrderService {
       paymentMethod,
       // Customers cannot mark their own order paid. With Stripe on, card orders stay Unpaid until POST /payments/orders/:id/charge succeeds;
       // without Stripe keys the old behaviour stays (card orders recorded as Paid). Invoice orders stay Unpaid.
-      paymentStatus: (staffOrder && payload.paymentStatus) || (paymentMethod === 'invoice' || isStripeConfigured() ? 'Unpaid' : 'Paid'),
+      paymentStatus: (paymentMethod === 'prepaid' && (paidFromBalance ? 'Paid' : 'Unpaid')) || (staffOrder && payload.paymentStatus) || (paymentMethod === 'invoice' || isStripeConfigured() ? 'Unpaid' : 'Paid'),
       poNumber: payload.poNumber || '',
       appointmentTime: payload.appointmentTime || '',
       onsiteDuration: Number(payload.onsiteDuration) || 60,
@@ -466,11 +486,16 @@ export class OrderService {
       installerId: payload.installerId || '',
       photos: normalizePhotos(payload.photos || (payload.imageUrl ? [{ imageUrl: payload.imageUrl, publicId: payload.publicId || '' }] : [])),
       pullList,
-      specifications: { ...(payload.specifications || {}), ...geoSpecs },
+      specifications: { ...(payload.specifications || {}), ...geoSpecs, ...(priced?.autoDiscount ? { autoDiscount: priced.autoDiscount } : {}) },
       // The customer who placed it pays for it with their saved cards (see modules/payment).
       ...(staffOrder || !currentUser?._id ? {} : { payment: { payerId: String(currentUser._id) } }),
+      ...(paidFromBalance ? { payment: { ...(staffOrder || !currentUser?._id ? {} : { payerId: String(currentUser._id) }), prepaid: { accountId: prepaidAccountId, amount: numericTotal, balanceAfter: balanceAfterCents / 100 }, paidAt: new Date() } } : {}),
       ...(designApproval ? { designApproval } : {}),
+    }).catch(async (err) => {
+      if (paidFromBalance) await returnPrepaid(prepaidAccountId, numericTotal);
+      throw err;
     });
+    if (paidFromBalance) await recordOrderDeduction(prepaidAccountId, numericTotal, balanceAfterCents, order.orderNumber, currentUser?.name || 'Customer').catch(() => undefined);
 
     await syncInstallFromRemoval(order);
     if (designApproval) await notifyDesignRequested(order, currentUser?.name);
@@ -561,6 +586,11 @@ export class OrderService {
 
     await order.save();
     if (payload.status && payload.status !== prevStatus) await syncInstallFromRemoval(order);
+    // A finished field step earns the installer their per-service payout (Settings > Technician Charge).
+    if (payload.status && payload.status !== prevStatus && ['Installed', 'Removed', 'Completed'].includes(order.status)) {
+      const { recordTechnicianPayout } = await import('../invoice/technicianPayout.service');
+      await recordTechnicianPayout(order.toObject());
+    }
     if (payload.status && payload.status !== prevStatus) {
       const { NotificationService } = await import('../notification/notification.service');
       await NotificationService.safeNotify({

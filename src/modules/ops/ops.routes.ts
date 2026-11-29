@@ -17,7 +17,8 @@ import {
   createMediaDelivery,
 } from './ops.controller';
 import { getMediaAvailabilityHandler } from './ops.availability';
-import { getPublishedReviews, getReviews, createReview, updateReview, deleteReview } from './review.controller';
+import { guardSettingWrite } from './ops.settingGuard';
+import { getPublishedReviews, getMyReview, saveMyReview, getReviews, createReview, updateReview, deleteReview } from './review.controller';
 
 const router = Router();
 
@@ -33,7 +34,11 @@ router.get('/settings/:key', publicSettingsOnly, getSetting);
 router.get('/reviews/public', getPublishedReviews);
 
 router.use(authenticate);
-router.put('/settings/:key', staffOnly, upsertSetting);
+router.put('/settings/:key', staffOnly, guardSettingWrite, upsertSetting);
+
+// An Agent writes their own review from the agent portal (stays hidden until staff publish it).
+router.get('/reviews/mine', authorizeRoles('Agent'), getMyReview);
+router.put('/reviews/mine', authorizeRoles('Agent'), saveMyReview);
 
 // Reviews management (unpublished drafts included) is staff-only; Admins also need the settings.reviews permission.
 const reviewManagers = [staffOnly, requirePermission('settings.reviews')];

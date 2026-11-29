@@ -151,6 +151,8 @@ export function optimizeRouteWaypoints(params: {
       type: 'warehouse',
       lat: startCoord.lat,
       lng: startCoord.lng,
+      approximate: !!startCoord.approximate,
+      geoPrecision: startCoord.geoPrecision || (startCoord.approximate ? 'estimated' : ''),
       legDistanceKm: 0,
       details: 'Departure Point',
     },
@@ -194,6 +196,8 @@ export function optimizeRouteWaypoints(params: {
       type: 'warehouse',
       lat: endCoord.lat,
       lng: endCoord.lng,
+      approximate: !!endCoord.approximate,
+      geoPrecision: endCoord.geoPrecision || (endCoord.approximate ? 'estimated' : ''),
       legDistanceKm: returnLeg,
       details: `Return Point • ${returnLeg} km`,
     });

@@ -2,6 +2,9 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { authenticate } from '../../middlewares/auth.middleware';
 import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 import { getMediaOfferings } from './catalog.media';
+import { guardItemType } from './catalog.typeGuard';
+import discountRoutes from './discount.routes';
+import { getPrintTemplates } from './catalog.printTemplates';
 import {
   getWarehouses,
   createWarehouse,
@@ -38,6 +41,7 @@ const publicFaqOnly = (req: Request, res: Response, next: NextFunction) =>
 router.get('/items', publicFaqOnly, getServiceItems);
 router.get('/items/:type', publicFaqOnly, getServiceItems);
 router.use(authenticate);
+router.use('/discounts', discountRoutes);
 
 // Warehouses
 router.get('/warehouses', getWarehouses);
@@ -70,10 +74,11 @@ router.get('/announcements/active', getActiveAnnouncements);
 // Read lists for the order forms (any signed-in user); staff manage the rows through /items.
 router.get('/add-ons', getAddOns);
 router.get('/print-options', getPrintOptions);
+router.get('/print-templates', getPrintTemplates);
 // Media Services order form: photography, videography, media packages, extras and add-ons (with durations).
 router.get('/media-offerings', getMediaOfferings);
-router.post('/items', staffOnly, createServiceItem);
-router.patch('/items/:id', staffOnly, updateServiceItem);
-router.delete('/items/:id', staffOnly, deleteServiceItem);
+router.post('/items', staffOnly, guardItemType, createServiceItem);
+router.patch('/items/:id', staffOnly, guardItemType, updateServiceItem);
+router.delete('/items/:id', staffOnly, guardItemType, deleteServiceItem);
 
 export const catalogRoutes = router;

@@ -2,6 +2,8 @@ import { AppSetting } from '../ops/ops.model';
 import { Coupon } from '../catalog/coupon.model';
 import { ServiceItem } from '../catalog/service.model';
 import { AppError } from '../../utils/apiError';
+import { autoDiscountFor } from './order.discounts';
+import { User } from '../auth/user.model';
 
 /** Business rates. Stored in the `pricing` app setting (editable by staff); these are only the starting values. */
 export type PricingConfig = { rushFee: number; creditCardFeePct: number; taxRatePct: number };
@@ -76,13 +78,24 @@ async function assertAboveCatalogFloor(orderType: string, subtotal: number) {
 }
 
 /** Totals for a customer order (agent, assistant, team lead, warehouse). Staff may still enter custom totals. */
-export async function priceCustomerOrder(payload: any, paymentMethod: string, orderType = ''): Promise<OrderTotals> {
+export async function priceCustomerOrder(
+  payload: any,
+  paymentMethod: string,
+  orderType = '',
+  who?: { user?: any; specs?: any }
+): Promise<OrderTotals & { autoDiscount?: { ruleId: string; name: string; amount: number } }> {
   const subtotal = Number(payload.subtotal);
   if (!Number.isFinite(subtotal) || subtotal < 0) throw new AppError('Order subtotal is required.', 400);
   await assertAboveCatalogFloor(orderType, subtotal);
   const cfg = await getPricingConfig();
-  const discountAmount = await couponDiscount(payload.couponCode, subtotal);
-  return computeTotals(
+  const couponAmount = await couponDiscount(payload.couponCode, subtotal);
+  // A standing agent / office discount (Items & Pricing > Discounts) is added to the coupon (computeTotals caps the total discount).
+  // The customer is the agent the order is for (a Team Lead can order for an agent); otherwise whoever is placing it.
+  const forAgent = who?.user && /^[0-9a-fA-F]{24}$/.test(String(payload.agentId || '')) && String(payload.agentId) !== String(who.user._id);
+  const customer = forAgent ? await User.findById(payload.agentId).select('office parentAgentId').lean() : who?.user;
+  const auto = customer ? await autoDiscountFor(customer, orderType, subtotal, who?.specs) : null;
+  const discountAmount = couponAmount + (auto?.amount || 0);
+  const totals = computeTotals(
     {
       subtotal,
       rush: String(payload.dueDate || '').toLowerCase() === 'rush' || Number(payload.rushFee) > 0,
@@ -91,4 +104,5 @@ export async function priceCustomerOrder(payload: any, paymentMethod: string, or
     },
     cfg
   );
+  return auto ? { ...totals, autoDiscount: auto } : totals;
 }

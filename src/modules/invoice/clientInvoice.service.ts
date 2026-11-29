@@ -19,6 +19,8 @@ const findClientInvoiceOrThrow = async (id: string) => {
 };
 
 const CUSTOMER_ROLES = ['Agent', 'Team Lead', 'Assistant'];
+/** Columns the client invoice list may be sorted by (`sortBy` + `sortOrder=asc|desc`). */
+const CLIENT_INVOICE_SORTS = ['invoiceNo', 'orderId', 'clientName', 'address', 'type', 'orderDate', 'price', 'payment', 'createdAt'];
 
 /**
  * Invoice lines for an order. A New Sign Install with post setups gets one line per post (its install fee and
@@ -84,7 +86,7 @@ export const formatClientInvoice = (doc: any) => ({
 });
 
 export class ClientInvoiceService {
-  static async getInvoices(query: { status?: string; searchQuery?: string; page?: any; limit?: any }, currentUser?: any) {
+  static async getInvoices(query: { status?: string; searchQuery?: string; page?: any; limit?: any; sortBy?: string; sortOrder?: string }, currentUser?: any) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(query.limit) || 10));
     const skip = (page - 1) * limit;
@@ -118,14 +120,33 @@ export class ClientInvoiceService {
       ];
     }
 
-    const [total, docs] = await Promise.all([
+    const sortKey = CLIENT_INVOICE_SORTS.includes(String(query.sortBy)) ? String(query.sortBy) : 'createdAt';
+    const sortDir = String(query.sortOrder).toLowerCase() === 'asc' ? 1 : -1;
+    const [total, docs, [sums]] = await Promise.all([
       ClientInvoice.countDocuments(filter),
-      ClientInvoice.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      ClientInvoice.find(filter)
+        .collation({ locale: 'en', numericOrdering: true })
+        .sort({ [sortKey]: sortDir, _id: sortDir })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      // Totals cover every invoice that matches the filters, not only the current page.
+      ClientInvoice.aggregate([
+        { $match: filter },
+        { $group: { _id: null, price: { $sum: '$price' }, subtotal: { $sum: '$subtotal' }, taxAmount: { $sum: '$taxAmount' }, discountAmount: { $sum: '$discountAmount' } } },
+      ]),
     ]);
+    const money = (n: unknown) => Number((Number(n) || 0).toFixed(2));
 
     return {
       invoices: docs.map(formatClientInvoice),
-      meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1,
+        totals: { price: money(sums?.price), subtotal: money(sums?.subtotal), taxAmount: money(sums?.taxAmount), discountAmount: money(sums?.discountAmount) },
+      },
     };
   }
 

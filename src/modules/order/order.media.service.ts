@@ -129,7 +129,8 @@ export class OrderMediaService {
       }
     });
     await mapWithConcurrency(
-      warehouses.filter((w: any) => w.location && w.geoFor !== w.location).slice(0, 5),
+      // A warehouse with no pin is retried on every load (the geocoder caches a miss for a day): a wrong address must not stay unmapped.
+      warehouses.filter((w: any) => w.location && (w.geoFor !== w.location || typeof w.lat !== 'number' || typeof w.lng !== 'number')).slice(0, 5),
       2,
       async (w: any) => {
         let g;
@@ -140,10 +141,11 @@ export class OrderMediaService {
         }
         w.lat = g?.lat;
         w.lng = g?.lng;
+        w.geoPrecision = g?.precision;
         w.geoFor = w.location;
         await Warehouse.updateOne(
           { _id: w._id },
-          g ? { $set: { lat: g.lat, lng: g.lng, geoFor: w.location } } : { $set: { geoFor: w.location }, $unset: { lat: '', lng: '' } }
+          g ? { $set: { lat: g.lat, lng: g.lng, geoPrecision: g.precision, geoFor: w.location } } : { $set: { geoFor: w.location }, $unset: { lat: '', lng: '', geoPrecision: '' } }
         );
       }
     );

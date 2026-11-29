@@ -83,22 +83,10 @@ export class OpsService {
     return entry;
   }
 
+  /** Tasks come from Settings > Task Builder (see ops.taskSpawn.ts); explicit `qcTasks` names still win. */
   static async spawnTasksForMediaOrder(order: any, qcTasks?: string[]) {
-    const names = Array.isArray(qcTasks) && qcTasks.length > 0 ? qcTasks : ['Edit HDR Photos', 'Quality Control Review'];
-    for (const taskName of names) {
-      await MediaTask.create({
-        orderNumber: order.orderNumber,
-        address: order.address,
-        client: order.agent,
-        taskName,
-        tags: ['Media QC'],
-        dueDate: order.dueDate || 'Standard',
-        shotBy: order.installerName || '',
-        listingPrice: order.price || '$0.00',
-        status: 'user',
-        category: 'photography',
-      });
-    }
+    const { spawnTemplateTasks } = await import('./ops.taskSpawn');
+    await spawnTemplateTasks(order, Array.isArray(qcTasks) ? qcTasks.filter(Boolean) : []);
   }
 
   static async getCalendarEvents(query: { date?: string; photographer?: string } = {}) {

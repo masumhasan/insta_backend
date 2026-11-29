@@ -23,7 +23,8 @@ export interface IServiceItemDocument extends Document {
     | 'terms_pricing'
     | 'academy'
     | 'entry_method'
-    | 'info_popup';
+    | 'info_popup'
+    | 'print_template';
   name: string;
   category?: string;
   price: number;
@@ -63,6 +64,7 @@ const serviceItemSchema = new Schema<IServiceItemDocument>(
         'academy',
         'entry_method',
         'info_popup',
+        'print_template',
       ],
       index: true,
     },

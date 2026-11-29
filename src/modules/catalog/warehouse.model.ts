@@ -5,6 +5,8 @@ export interface IWarehouseDocument extends Document {
   location: string;
   lat?: number;
   lng?: number;
+  /** How exactly the address was matched: address | street | area (area = only the ZIP / city was found, the pin is approximate). */
+  geoPrecision?: string;
   /** The address string lat/lng were resolved from (re-geocoded when the location changes) */
   geoFor?: string;
   assignedStaff: {
@@ -22,6 +24,7 @@ const warehouseSchema = new Schema<IWarehouseDocument>(
     location: { type: String, required: true, trim: true },
     lat: { type: Number },
     lng: { type: Number },
+    geoPrecision: { type: String, default: '' },
     geoFor: { type: String, default: '' },
     assignedStaff: [
       {

@@ -34,7 +34,14 @@ export interface IUserDocument extends Document {
   publicId?: string;
   staffRole?: string;
   parentAgentId?: string;
+  /** 'invoice_later' = the sign company approved this customer for Invoice Later (the checkout shows that tab only then). */
   paymentMethodPreference?: 'credit_card' | 'invoice_later' | '';
+  /** Prepaid account: staff activate it and add money; orders are deducted from the balance (kept in cents). */
+  prepaidEnabled?: boolean;
+  prepaidBalanceCents?: number;
+  /** When the user acknowledged the Terms & Conditions pop-up, and which version of the text it was. */
+  termsAcceptedAt?: Date;
+  termsVersion?: string;
   /** Stripe customer that holds this user's saved cards (set on first card setup). */
   stripeCustomerId?: string;
   teamLeadApplication?: {
@@ -99,7 +106,11 @@ const userSchema = new Schema<IUserDocument>(
       enum: ['credit_card', 'invoice_later', ''],
       default: '',
     },
+    prepaidEnabled: { type: Boolean, default: false },
+    prepaidBalanceCents: { type: Number, default: 0, min: 0 },
     stripeCustomerId: { type: String, default: '', select: false },
+    termsAcceptedAt: { type: Date },
+    termsVersion: { type: String, default: '' },
     teamLeadApplication: { type: Schema.Types.Mixed, default: { status: 'none' } },
     crm: { type: Schema.Types.Mixed, default: {} },
     lastContactDate: { type: String, default: '' },

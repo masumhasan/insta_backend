@@ -4,6 +4,9 @@ import { AppError } from '../../utils/apiError';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 import { applyPostFields, postTypeClause, postTypesOf } from './inventory.postTypes';
+import { applyRenewalFields } from './inventory.renewal';
+import { canonicalItemType } from './inventory.categories';
+import { importInventoryRows } from './inventory.import';
 import { cleanRiderMount } from './inventory.riderMount';
 import { buildInventoryLabelPdf, buildInventoryQrSvg, generateQrDataUrl, generateQrPngBuffer } from './inventory.qr';
 import {
@@ -125,7 +128,8 @@ const formatInventoryItem = async (item: any, idx = 0) => {
     id: idx + 1,
     _id: item._id.toString(),
     product: item.product,
-    itemType: item.itemType || 'Sign post',
+    itemType: canonicalItemType(item.itemType) || 'Sign Post',
+    active: item.active !== false,
     size: item.size || 'Standard',
     owner: item.assignedAgent || item.owner || 'Instapost LLC',
     assignedAgent: item.assignedAgent || item.owner || 'Instapost LLC',
@@ -137,6 +141,9 @@ const formatInventoryItem = async (item: any, idx = 0) => {
     postType: postTypesOf(item)[0] || '',
     compatiblePostTypes: postTypesOf(item),
     ply: item.ply || '',
+    renewalCharge: Number(item.renewalCharge) || 0,
+    renewalStartDays: Number(item.renewalStartDays) || 0,
+    renewalPeriodDays: Number(item.renewalPeriodDays) || 0,
     units: Array.isArray(item.units) ? item.units.map(formatUnit) : [],
     office: item.office || '',
     barcode,
@@ -182,7 +189,14 @@ export class InventoryService {
     if (query.owner) and.push({ owner: { $regex: query.owner, $options: 'i' } });
     if (query.ownerType) and.push({ ownerType: String(query.ownerType) });
     if (query.ownerId) and.push({ ownerId: String(query.ownerId) });
-    if (query.itemType) and.push({ itemType: new RegExp("^" + escapeRe(String(query.itemType).trim()) + "$", "i") });
+    if (query.itemType) {
+      // "Hardware" also finds items still saved under its old name "Hardware / Stakes".
+      const wanted = canonicalItemType(query.itemType);
+      const names = wanted === 'Hardware' ? ['Hardware', 'Hardware / Stakes', 'Hardware/Stakes'] : [wanted];
+      and.push({ itemType: new RegExp('^(' + names.map(escapeRe).join('|') + ')$', 'i') });
+    }
+    // Order forms ask for activeOnly so an inactive item can no longer be picked.
+    if (String(query.activeOnly) === 'true') and.push({ active: { $ne: false } });
     // Main panels / riders list the post types they fit (case-insensitive). Items with no post type saved yet
     // (older records) stay visible until staff set one.
     if (query.postType) {
@@ -204,7 +218,8 @@ export class InventoryService {
       });
     }
     const scope = ownerScopeFilter(user, String(query.ownedOnly) === 'true');
-    if (scope) and.push(scope);
+    // Customers (agents, assistants, offices) are never offered an inactive item.
+    if (scope) and.push(scope, { active: { $ne: false } });
 
     const filter = and.length ? { $and: and } : {};
     const items = await Inventory.find(filter).sort({ createdAt: -1 }).lean();
@@ -221,7 +236,7 @@ export class InventoryService {
   }
 
   static async createInventoryItem(rawPayload: any) {
-    const payload = cleanRiderMount(rawPayload || {}, rawPayload?.itemType || 'Sign post');
+    const payload = cleanRiderMount(rawPayload || {}, rawPayload?.itemType || 'Sign Post');
     const available = Number(payload.available) || 0;
     const installed = Number(payload.installed) || 0;
     const total = payload.total !== undefined ? Number(payload.total) : available + installed;
@@ -229,9 +244,10 @@ export class InventoryService {
     const customBarcode = cleanCustomBarcode(payload.customBarcode);
     if (customBarcode) await assertCodesFree([customBarcode]);
     const status = payload.status || defaultStatusOf(available);
-    const itemType = payload.itemType || 'Sign post';
+    const itemType = canonicalItemType(payload.itemType || 'Sign Post');
     const postFields: any = {};
     applyPostFields(postFields, payload, itemType, true);
+    applyRenewalFields(postFields, payload, itemType);
     const owner = await resolveOwner(payload);
     const assignedAgent = owner.ownerName;
     const assignedAgentId = owner.ownerId || null;
@@ -251,6 +267,9 @@ export class InventoryService {
       postType: postFields.postType || '',
       compatiblePostTypes: postFields.compatiblePostTypes || [],
       ply: postFields.ply || '',
+      renewalCharge: postFields.renewalCharge || 0,
+      renewalStartDays: postFields.renewalStartDays || 0,
+      renewalPeriodDays: postFields.renewalPeriodDays || 0,
       units: buildUnits(itemId, available + installed),
       size: payload.size || 'Standard',
       owner: assignedAgent,
@@ -290,7 +309,8 @@ export class InventoryService {
 
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields(payload);
     if (payload.product || payload.name) existing.product = payload.product || payload.name;
-    if (payload.itemType) existing.itemType = payload.itemType;
+    if (payload.itemType) existing.itemType = canonicalItemType(payload.itemType);
+    if (payload.active !== undefined) existing.active = payload.active === true || payload.active === 'true';
     if (payload.size !== undefined) existing.size = payload.size || 'Standard';
     if (payload.status !== undefined) existing.status = String(payload.status).trim();
     if (payload.ownerType !== undefined || payload.ownerId !== undefined) {
@@ -315,6 +335,7 @@ export class InventoryService {
       existing.assignedAgentId = payload.assignedAgentId || null;
     }
     applyPostFields(existing, payload, existing.itemType || '', false);
+    applyRenewalFields(existing, payload, existing.itemType || '');
     if (payload.office !== undefined) existing.office = payload.office;
     // `barcode` in the body is the displayed code and is ignored; only `customBarcode` relabels the item ('' clears it).
     const relabelled = payload.customBarcode !== undefined && cleanCustomBarcode(payload.customBarcode) !== (existing.customBarcode || '');
@@ -493,35 +514,9 @@ export class InventoryService {
     return { id: item._id.toString(), available: item.available, installed: item.installed, total: item.total };
   }
 
+  /** CSV import: every row goes through createInventoryItem (owner, post types, prices, unit barcodes); all or nothing. */
   static async importCsv(rows: any[]) {
-    if (!Array.isArray(rows) || rows.length === 0) throw new AppError('No inventory rows provided.', 400);
-    const valid = rows.filter((r) => r?.product || r?.name);
-    // A `barcode` column is the sign company's own number for that item; otherwise the short item code is printed.
-    const customs = valid.map((r) => cleanCustomBarcode(r.barcode));
-    await assertCodesFree(customs.filter(Boolean));
-    const docs = [];
-    for (const [i, r] of valid.entries()) {
-      const avail = Number(r.available ?? r.qty ?? r.quantity ?? 10) || 0;
-      const inst = Number(r.installed ?? 0) || 0;
-      const itemType = String(r.itemType || r.type || 'Sign post');
-      const itemId = await generateItemId(itemType);
-      docs.push({
-        product: String(r.product || r.name).trim(),
-        itemType,
-        itemId,
-        size: String(r.size || 'Standard'),
-        owner: String(r.owner || r.agent || 'Instapost LLC'),
-        office: String(r.office || ''),
-        barcode: customs[i] || itemId,
-        customBarcode: customs[i],
-        available: avail,
-        installed: inst,
-        total: avail + inst,
-        location: String(r.location || 'Warehouse-1'),
-      });
-    }
-    const inserted = await Inventory.insertMany(docs);
-    return { importedCount: inserted.length };
+    return importInventoryRows(rows, (payload) => InventoryService.createInventoryItem(payload));
   }
 
   private static async resolveItemLabelMeta(id: string, queryCode?: string) {
@@ -530,7 +525,7 @@ export class InventoryService {
     const barcode = String(queryCode || (item ? resolveBarcode(item) : id)).trim();
     return {
       name: item?.product || 'Inventory Asset',
-      type: item?.itemType || item?.size || 'Sign post',
+      type: canonicalItemType(item?.itemType) || item?.size || 'Sign Post',
       barcode,
       serialNo: item?.serialNo || '',
       location: item?.location || 'Warehouse-1',

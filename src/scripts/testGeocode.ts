@@ -1,6 +1,6 @@
 // Run: npx ts-node src/scripts/testGeocode.ts  (no network, no database)
 import assert from 'node:assert/strict';
-import { pickBest } from '../modules/geo/geocode.service';
+import { looserQueries, pickBest } from '../modules/geo/geocode.service';
 
 const feature = (props: Record<string, any>, lng = -96.8, lat = 32.78) => ({
   geometry: { coordinates: [lng, lat] },
@@ -28,5 +28,10 @@ assert.equal(r?.precision, 'area');
 
 // 4. No results at all is a miss.
 assert.equal(pickBest([], '123 Main St, Dallas, TX'), null);
+
+// 5. An address Photon cannot match falls back to its ZIP, then to city/state (never left unmapped).
+assert.deepEqual(looserQueries('298 Harbin Road Harvest, AL 35757'), ['35757']);
+assert.deepEqual(looserQueries('450 Tech Ridge Rd, Austin, TX'), ['Austin, TX']);
+assert.deepEqual(looserQueries('Warehouse'), []);
 
 console.log('geocode tests passed');

@@ -27,3 +27,13 @@ export const deleteReview = asyncHandler(async (req: Request, res: Response) => 
   await ReviewService.remove(req.params.id as string);
   return ApiResponse.success(res, 200, 'Review deleted');
 });
+
+export const getMyReview = asyncHandler(async (req: Request, res: Response) => {
+  const data = await ReviewService.getMine((req as any).user._id);
+  return ApiResponse.success(res, 200, 'Review retrieved', data);
+});
+
+export const saveMyReview = asyncHandler(async (req: Request, res: Response) => {
+  const data = await ReviewService.saveMine((req as any).user, req.body);
+  return ApiResponse.success(res, 200, 'Review saved. It will appear on the website once approved.', data);
+});

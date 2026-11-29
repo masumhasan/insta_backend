@@ -7,6 +7,8 @@ import { AppError } from '../../utils/apiError';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 import { normaliseItemOptions } from './catalog.addons';
+import { assertInstallerRate } from './catalog.installerRates';
+import { assertPrintTemplate } from './catalog.printTemplates';
 
 export class CatalogService {
   // Warehouses
@@ -324,6 +326,8 @@ export class CatalogService {
       data.imageUrl = imageUrl;
       data.publicId = publicId || payload?.options?.publicId || '';
     }
+    if (data.type === 'installer_charge') await assertInstallerRate(data);
+    if (data.type === 'print_template') assertPrintTemplate(data);
     const item = await ServiceItem.create(data);
     return {
       id: item._id.toString(),
@@ -341,6 +345,9 @@ export class CatalogService {
 
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields(payload);
     const data = { ...payload };
+    if (existing.type === 'print_template') {
+      assertPrintTemplate({ category: data.category ?? existing.category, imageUrl: hasImageUpdate ? imageUrl : existing.imageUrl, options: data.options ?? existing.options });
+    }
     if (data.options && typeof data.options === 'object') {
       data.options = { ...data.options };
       delete data.options.image;
@@ -356,6 +363,9 @@ export class CatalogService {
       await cleanupReplacedAsset(existing.publicId, nextPublicId);
     }
 
+    if (existing.type === 'installer_charge' && (data.options !== undefined || data.price !== undefined)) {
+      await assertInstallerRate({ options: data.options ?? existing.options, price: data.price ?? existing.price }, id);
+    }
     const item = await ServiceItem.findByIdAndUpdate(id, data, { new: true });
     return {
       id: item!._id.toString(),

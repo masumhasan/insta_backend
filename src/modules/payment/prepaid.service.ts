@@ -1,0 +1,103 @@
+import { User } from '../auth/user.model';
+import { AppError } from '../../utils/apiError';
+import { isStaff } from '../../middlewares/roleGuard.middleware';
+import { PrepaidEntry } from './prepaid.model';
+
+const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
+const MAX_TOP_UP = 100000;
+const dollars = (cents: number) => Number(((Number(cents) || 0) / 100).toFixed(2));
+const toCents = (amount: number) => Math.round(amount * 100);
+
+export type BillingOptions = { accountId: string; accountName: string; prepaidEnabled: boolean; prepaidBalance: number; invoiceLater: boolean };
+
+/**
+ * Whose prepaid balance / Invoice Later approval an order uses: the customer placing it (an Assistant uses the
+ * agent they work for). Staff ordering for someone use that person's account; staff ordering for themselves have none.
+ */
+export async function billingAccountId(currentUser: any, forUserId?: unknown): Promise<string> {
+  const target = isStaff(currentUser) ? String(forUserId || '').trim() : String(currentUser?._id || '');
+  if (!OBJECT_ID.test(target)) return '';
+  const u: any = await User.findById(target).select('role parentAgentId').lean();
+  if (!u) return '';
+  return u.role === 'Assistant' && OBJECT_ID.test(String(u.parentAgentId || '')) ? String(u.parentAgentId) : target;
+}
+
+export async function billingOptions(accountId: string): Promise<BillingOptions> {
+  const u: any = OBJECT_ID.test(accountId) ? await User.findById(accountId).select('name prepaidEnabled prepaidBalanceCents paymentMethodPreference').lean() : null;
+  return {
+    accountId: u ? String(u._id) : '',
+    accountName: u?.name || '',
+    prepaidEnabled: !!u?.prepaidEnabled,
+    prepaidBalance: dollars(u?.prepaidBalanceCents),
+    invoiceLater: u?.paymentMethodPreference === 'invoice_later',
+  };
+}
+
+const record = (userId: string, type: string, amountCents: number, balanceAfterCents: number, extra: { orderNumber?: string; note?: string; by?: string } = {}) =>
+  PrepaidEntry.create({ userId, type, amountCents, balanceAfterCents, ...extra });
+
+/**
+ * Takes `amount` dollars from the balance in one atomic update (only when prepaid is on and the balance covers it),
+ * so two orders at once can never spend the same money. Returns the new balance in cents.
+ */
+export async function deductPrepaid(accountId: string, amount: number): Promise<number> {
+  const cents = toCents(amount);
+  const updated: any = await User.findOneAndUpdate(
+    { _id: accountId, prepaidEnabled: true, prepaidBalanceCents: { $gte: cents } },
+    { $inc: { prepaidBalanceCents: -cents } },
+    { new: true }
+  )
+    .select('prepaidBalanceCents')
+    .lean();
+  if (!updated) throw new AppError('The prepaid balance is not enough for this order, or prepaid is not active. Choose another payment method.', 402);
+  return updated.prepaidBalanceCents;
+}
+
+/** Puts a deduction back (the order could not be created). */
+export async function returnPrepaid(accountId: string, amount: number) {
+  const cents = toCents(amount);
+  if (cents > 0) await User.updateOne({ _id: accountId }, { $inc: { prepaidBalanceCents: cents } });
+}
+
+export const recordOrderDeduction = (accountId: string, amount: number, balanceAfterCents: number, orderNumber: string, by: string) =>
+  record(accountId, 'order', -toCents(amount), balanceAfterCents, { orderNumber, by, note: 'Order paid from prepaid balance' });
+
+/** Staff only: turn prepaid on/off and/or approve Invoice Later. */
+export async function updateBillingAccount(userId: string, body: { prepaidEnabled?: unknown; invoiceLater?: unknown }) {
+  if (!OBJECT_ID.test(userId)) throw new AppError('Invalid user id.', 400);
+  const set: Record<string, unknown> = {};
+  if (body.prepaidEnabled !== undefined) set.prepaidEnabled = body.prepaidEnabled === true || body.prepaidEnabled === 'true';
+  if (body.invoiceLater !== undefined) set.paymentMethodPreference = body.invoiceLater === true || body.invoiceLater === 'true' ? 'invoice_later' : 'credit_card';
+  const updated = await User.findByIdAndUpdate(userId, { $set: set }, { new: true }).select('_id');
+  if (!updated) throw new AppError('User not found.', 404);
+  return billingOptions(userId);
+}
+
+/** Staff only: adds money to an activated prepaid account. */
+export async function topUpPrepaid(userId: string, amount: unknown, note: unknown, staff: any) {
+  if (!OBJECT_ID.test(userId)) throw new AppError('Invalid user id.', 400);
+  const value = Number(amount);
+  if (!Number.isFinite(value) || value <= 0 || value > MAX_TOP_UP) throw new AppError(`Enter an amount between $0.01 and $${MAX_TOP_UP}.`, 400);
+  const cents = toCents(value);
+  const updated: any = await User.findOneAndUpdate({ _id: userId, prepaidEnabled: true }, { $inc: { prepaidBalanceCents: cents } }, { new: true })
+    .select('prepaidBalanceCents')
+    .lean();
+  if (!updated) throw new AppError('Activate prepaid for this customer before adding money.', 400);
+  await record(userId, 'top_up', cents, updated.prepaidBalanceCents, { note: String(note || '').trim().slice(0, 200), by: staff?.name || 'Staff' });
+  return billingOptions(userId);
+}
+
+export async function prepaidHistory(userId: string) {
+  if (!OBJECT_ID.test(userId)) throw new AppError('Invalid user id.', 400);
+  const rows: any[] = await PrepaidEntry.find({ userId }).sort({ createdAt: -1 }).limit(50).lean();
+  return rows.map((r) => ({
+    id: String(r._id),
+    type: r.type,
+    amount: dollars(r.amountCents),
+    balanceAfter: dollars(r.balanceAfterCents),
+    orderNumber: r.orderNumber || '',
+    note: r.note || '',
+    by: r.by || '',
+    date: r.createdAt,
+  }));
+}

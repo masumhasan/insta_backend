@@ -21,6 +21,7 @@ import { invoiceRoutes } from './modules/invoice/invoice.routes';
 import { favoriteRoutes } from './modules/favorite/favorite.routes';
 import { geoRoutes } from './modules/geo/geo.routes';
 import { paymentRoutes } from './modules/payment/payment.routes';
+import { auditImpersonatedActions } from './modules/admin/impersonation.controller';
 
 const app: Application = express();
 
@@ -78,6 +79,9 @@ app.use(async (_req: Request, _res: Response, next) => {
     next(error);
   }
 });
+
+// Audit trail for an Admin acting as a Sign Company (no-op for normal sessions).
+app.use(auditImpersonatedActions);
 
 // Auth Routes (mounted on both /auth and /api/v1/auth for portal compatibility)
 app.use('/auth', authRoutes);

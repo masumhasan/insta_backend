@@ -1,5 +1,5 @@
 import { isValidObjectId } from 'mongoose';
-import { Review } from './review.model';
+import { Review, REVIEWER_TYPES } from './review.model';
 import { User } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
@@ -13,6 +13,9 @@ const format = (r: any) => {
     id: r._id.toString(),
     reviewerName: r.reviewerName,
     reviewerTitle: r.reviewerTitle || '',
+    reviewerType: r.reviewerType || 'agent',
+    city: r.city || '',
+    state: r.state || '',
     imageUrl: r.imageUrl || '',
     publicId: r.publicId || '',
     rating: r.rating,
@@ -50,6 +53,14 @@ async function clean(payload: any, partial: boolean) {
     out.rating = rating;
   }
   if (payload.reviewerTitle !== undefined) out.reviewerTitle = str(payload.reviewerTitle);
+  if (payload.city !== undefined) out.city = str(payload.city).slice(0, 80);
+  if (payload.state !== undefined) out.state = str(payload.state).slice(0, 40);
+  if (payload.reviewerType !== undefined) {
+    if (!(REVIEWER_TYPES as readonly string[]).includes(payload.reviewerType)) {
+      throw new AppError('Reviewer type must be agent or sign_company', 400);
+    }
+    out.reviewerType = payload.reviewerType;
+  }
   if (payload.displayOrder !== undefined) out.displayOrder = Number(payload.displayOrder) || 0;
   if (payload.published !== undefined) out.published = payload.published === true || payload.published === 'true';
 
@@ -100,6 +111,48 @@ export class ReviewService {
     const data = await clean(payload || {}, false);
     const doc = await Review.create({ ...data, createdBy });
     await doc.populate('taggedUser', TAGGED_FIELDS);
+    return format(doc.toObject());
+  }
+
+  /** The review this Agent submitted from their own portal (null if none yet). */
+  static async getMine(userId: string) {
+    const doc = await Review.findOne({ submittedBy: userId }).sort({ createdAt: -1 }).lean();
+    return doc ? format(doc) : null;
+  }
+
+  /** Agent self-service: one review per Agent. Saving always sends it back to "Hidden" until staff publish it. */
+  static async saveMine(user: { _id: any; name?: string }, payload: any) {
+    const p = payload || {};
+    const data = await clean(
+      {
+        reviewerName: p.reviewerName,
+        reviewerTitle: p.reviewerTitle,
+        city: p.city,
+        state: p.state,
+        rating: p.rating,
+        text: p.text,
+        imageUrl: p.imageUrl,
+        publicId: p.publicId,
+        image: p.image,
+      },
+      false
+    );
+    const existing = await Review.findOne({ submittedBy: user._id });
+    if (existing) {
+      const previousPublicId = existing.publicId;
+      existing.set({ ...data, reviewerType: 'agent', published: false });
+      await existing.save();
+      if (data.publicId !== undefined) await cleanupReplacedAsset(previousPublicId, data.publicId);
+      return format(existing.toObject());
+    }
+    const doc = await Review.create({
+      ...data,
+      reviewerType: 'agent',
+      published: false,
+      taggedUser: user._id,
+      submittedBy: user._id,
+      createdBy: user.name || '',
+    });
     return format(doc.toObject());
   }
 

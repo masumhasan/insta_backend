@@ -24,6 +24,7 @@ const ITEM_PREFIX: Record<string, string> = {
   'brochure box': 'BRO',
   directional: 'DIR',
   'hardware / stakes': 'HDW',
+  hardware: 'HDW',
 };
 export const prefixFor = (itemType?: string) => ITEM_PREFIX[String(itemType || '').trim().toLowerCase()] || 'ITM';
 

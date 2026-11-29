@@ -77,20 +77,25 @@ export class AdminService {
   }
 
   static async createAdmin(payload: {
-    name: string;
+    name?: string;
+    fullName?: string;
     email: string;
     password: string;
     phone?: string;
     staffRole?: string;
     permissions?: Record<string, boolean>;
   }) {
+    const name = (payload.name || payload.fullName || '').trim();
+    if (!name || !payload.email || !payload.password) {
+      throw new AppError('Name, email and password are required.', 400);
+    }
     const existing = await User.findOne({ email: payload.email.toLowerCase() });
     if (existing) {
       throw new AppError('An account with this email already exists.', 409);
     }
 
     const user = await User.create({
-      name: payload.name,
+      name,
       email: payload.email.toLowerCase(),
       password: payload.password,
       phone: payload.phone || '',

@@ -3,6 +3,7 @@ import { getAdmins, createAdmin, updateAdmin, deleteAdmin, getDashboardStats } f
 import { authenticate } from '../../middlewares/auth.middleware';
 import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 import { requirePermission } from '../../middlewares/permission.middleware';
+import { startImpersonation, listImpersonationLog } from './impersonation.controller';
 
 const router = Router();
 
@@ -19,5 +20,9 @@ router.get('/get-admins', ...manageAdmins, getAdmins);
 router.post('/create-admin', ...manageAdmins, createAdmin);
 router.patch('/update-admin/:id', ...manageAdmins, updateAdmin);
 router.delete('/delete-admin/:id', ...manageAdmins, deleteAdmin);
+
+// "Act as" a Sign Company (Clients area): Platform Admin only. The Sign Company portal swaps the code at POST /auth/impersonation/exchange.
+router.post('/impersonate', authorizeRoles('Admin'), requirePermission('clients'), startImpersonation);
+router.get('/impersonation-log', authorizeRoles('Admin'), requirePermission('clients'), listImpersonationLog);
 
 export const adminRoutes = router;

@@ -4,6 +4,7 @@ import { fitsPost } from '../inventory/inventory.postTypes';
 import { riderSlotsFor } from '../inventory/inventory.riderMount';
 import { ServiceItem } from '../catalog/service.model';
 import { findOrderableAddOns } from '../catalog/catalog.addons';
+import { loadPrintTemplatesById } from '../catalog/catalog.printTemplates';
 import { AppError } from '../../utils/apiError';
 import { itemFeeOf, moneyOf as money, round2 as round, setupTotal } from './order.postMath';
 import { isCustomSlot, loadPrintCatalog, resolveCustomSlot, type CustomDesign, type PrintCatalog } from './order.customPrint';
@@ -14,10 +15,10 @@ import { isCustomSlot, loadPrintCatalog, resolveCustomSlot, type CustomDesign, t
  * older single-post keys (`postId`, `postLabel`, `slots`) so existing screens keep working.
  */
 export const MAX_POSTS = 3;
-export const SLOT_KEYS = ['top1', 'top2', 'main', 'bottom'] as const;
+export const SLOT_KEYS = ['top1', 'top2', 'main', 'bottom', 'bottom2'] as const;
 export type SlotKey = (typeof SLOT_KEYS)[number];
-export const SLOT_NAMES: Record<SlotKey, string> = { top1: 'Top Rider', top2: 'Bottom Rider 2', main: 'Main Panel', bottom: 'Bottom Rider' };
-const SLOT_TYPE: Record<SlotKey, RegExp> = { top1: /^rider$/i, top2: /^rider$/i, main: /^(main panel|sign)$/i, bottom: /^rider$/i };
+export const SLOT_NAMES: Record<SlotKey, string> = { top1: 'Top Rider 1', top2: 'Top Rider 2', main: 'Main Panel', bottom: 'Bottom Rider 1', bottom2: 'Bottom Rider 2' };
+const SLOT_TYPE: Record<SlotKey, RegExp> = { top1: /^rider$/i, top2: /^rider$/i, main: /^(main panel|sign)$/i, bottom: /^rider$/i, bottom2: /^rider$/i };
 
 export type PricedSlot = { id: string; name: string; size: string; image: string; owner: string; price: number; custom?: true; design?: CustomDesign };
 export type PricedSetup = {
@@ -63,6 +64,8 @@ export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setu
   ]);
   const anyCustom = raw.some((s: any) => SLOT_KEYS.some((k) => isCustomSlot(s?.slots?.[k])));
   const [items, fallbackFee, printing] = await Promise.all([loadVisible(ids, user), catalogInstallFee(), anyCustom ? loadPrintCatalog() : null]);
+  // A Designer template is an inventory item with an image or a Printing > Templates entry.
+  const printTemplates = anyCustom ? await loadPrintTemplatesById(ids.filter((id) => !items.has(id))) : new Map<string, any>();
 
   const setups = raw.map((s: any, i: number): PricedSetup => {
     const n = i + 1;
@@ -74,7 +77,8 @@ export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setu
     for (const k of SLOT_KEYS) {
       const v = s?.slots?.[k];
       if (isCustomSlot(v)) {
-        const tpl = items.get(idOf(v?.design?.templateId));
+        const tplId = idOf(v?.design?.templateId);
+        const tpl = items.get(tplId) ?? printTemplates.get(tplId);
         const template = tpl && SLOT_TYPE[k].test(String(tpl.itemType || '')) ? tpl : undefined;
         slots[k] = resolveCustomSlot(v, k !== 'main', `Post ${n} ${SLOT_NAMES[k].toLowerCase()}`, printing as PrintCatalog, template);
         continue;

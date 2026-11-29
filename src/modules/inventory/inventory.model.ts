@@ -54,6 +54,8 @@ export interface IInventoryDocument extends Document {
   total: number;
   location: string;
   status: string;
+  /** Inactive items stay on record but cannot be picked on new orders. Missing = active. */
+  active?: boolean;
   imageUrl?: string;
   publicId?: string;
   qrCode?: string;
@@ -81,6 +83,10 @@ export interface IInventoryDocument extends Document {
   /** Personnel @mentioned in `notes` (set by inventory.notes.ts). */
   notesMentions?: string[];
   allowCustomization?: boolean;
+  /** Sign post auto-renewal terms (see inventory.renewal.ts). 0 = no renewal. */
+  renewalCharge?: number;
+  renewalStartDays?: number;
+  renewalPeriodDays?: number;
   lastUpdated?: string;
   history?: IInventoryHistoryEntry[];
   createdAt: Date;
@@ -104,6 +110,7 @@ const inventorySchema = new Schema<IInventoryDocument>(
     total: { type: Number, required: true, default: 0 },
     location: { type: String, default: 'Warehouse-1 (Aisle 2, Bin 12)' },
     status: { type: String, default: 'In Stock', trim: true },
+    active: { type: Boolean, default: true },
     imageUrl: { type: String, default: '' },
     publicId: { type: String, default: '' },
     qrCode: { type: String, default: '' },
@@ -130,6 +137,9 @@ const inventorySchema = new Schema<IInventoryDocument>(
     notes: { type: String, default: '' },
     notesMentions: { type: [String], default: [] },
     allowCustomization: { type: Boolean, default: false },
+    renewalCharge: { type: Number, default: 0, min: 0 },
+    renewalStartDays: { type: Number, default: 0, min: 0 },
+    renewalPeriodDays: { type: Number, default: 0, min: 0 },
     itemId: { type: String, index: true, sparse: true, unique: true },
     ownerType: { type: String, enum: ['Agent', 'Office', 'Sign company'], default: 'Sign company' },
     ownerId: { type: String, default: '', index: true },

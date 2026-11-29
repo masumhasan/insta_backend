@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { computeTotals, DEFAULT_PRICING } from '../modules/order/order.pricing';
 import { customPrintPrice, itemFeeOf, normalizeSize, setupTotal } from '../modules/order/order.postMath';
 import { computeSlots, toMinutes } from '../modules/ops/ops.availability';
+import { bestDiscount } from '../modules/order/order.discounts';
+import { payoutLines } from '../modules/invoice/technicianPayout.service';
 
 const cfg = DEFAULT_PRICING; // rush 25, card 3%, tax 8.25%
 
@@ -66,4 +68,26 @@ assert.equal(customPrintPrice(printCat, { size: '24x6', material: 'reflective ac
 assert.equal(customPrintPrice(printCat, { size: '24x6', material: '', rider: false }), 50);
 assert.equal(customPrintPrice(printCat, { size: '18 x 24', material: 'Unknown', rider: true }), 30);
 assert.equal(customPrintPrice(printCat, { size: '', material: '', rider: true }), 0);
+// Standing agent / office discounts: the base is the part of the order the rule's service covers; the best single rule wins.
+const aRule = { targetType: 'agent' as const, targets: ['a1'], serviceKey: 'post:Hanging Post', discountType: 'percentage' as const, discountValue: 10, status: 'active' };
+const order = { orderType: 'Installation', subtotal: 300, posts: [{ name: 'Hanging Post', total: 200 }, { name: 'Slider Post', total: 100 }] };
+assert.equal(bestDiscount([aRule], { id: 'a1', office: '' }, order)?.amount, 20); // 10% of the Hanging Post only
+assert.equal(bestDiscount([aRule], { id: 'a2', office: '' }, order), null); // another agent gets nothing
+const officeRule = { ...aRule, targetType: 'office' as const, targets: ['Main Office'], serviceKey: 'type:Installation', discountType: 'fixed' as const, discountValue: 500 };
+assert.equal(bestDiscount([officeRule], { id: 'a2', office: 'main office' }, order)?.amount, 300); // fixed never exceeds the base
+assert.equal(bestDiscount([aRule, officeRule], { id: 'a1', office: 'Main Office' }, order)?.amount, 300); // best rule, not stacked
+assert.equal(bestDiscount([{ ...aRule, status: 'inactive' }], { id: 'a1', office: '' }, order), null);
+assert.equal(bestDiscount([{ ...aRule, validUntil: new Date('2000-01-01') }], { id: 'a1', office: '' }, order), null);
+const media = { orderType: 'Media Services', subtotal: 400, items: [{ kind: 'package' as const, id: 'p1', price: 250 }, { kind: 'service' as const, id: 's1', price: 150 }] };
+assert.equal(bestDiscount([{ ...aRule, targetType: 'all' as const, targets: [], serviceKey: 'package:p1' }], { id: 'x', office: '' }, media)?.amount, 25);
+assert.equal(bestDiscount([{ ...aRule, targetType: 'all' as const, targets: [], serviceKey: 'service:s2' }], { id: 'x', office: '' }, media), null);
+// Technician payouts: one line for the job's rate (x posts for a multi-post install) plus a line per add-on that has a rate.
+const rates = [
+  { name: 'Sign Install', price: 10, options: { serviceKey: 'type:Installation' } },
+  { name: 'Shoe Covers', price: 5, options: { serviceKey: 'addon:64b000000000000000000001' } },
+];
+const install = payoutLines({ orderNumber: '9001', type: 'Installation', specifications: { postSetups: [{}, {}], addons: [{ id: '64b000000000000000000001' }, { id: '64b000000000000000000002' }] } }, rates);
+assert.deepEqual(install.map((l) => [l.name, l.payout]), [['Sign Install', 20], ['Shoe Covers', 5]]);
+const noRate = payoutLines({ orderNumber: '9002', type: 'Removal', specifications: {} }, rates);
+assert.deepEqual(noRate.map((l) => [l.name, l.payout]), [['Removal', 0]]); // still listed so staff can fill it in
 console.log('pricing tests passed');

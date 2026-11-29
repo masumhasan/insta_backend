@@ -1,0 +1,24 @@
+import { AppError } from '../../utils/apiError';
+import { isStaff } from '../../middlewares/roleGuard.middleware';
+import { billingAccountId, billingOptions } from '../payment/prepaid.service';
+
+/**
+ * Checks that the chosen payment method is allowed for this customer:
+ * - Invoice Later only for customers the sign company approved (staff placing an order for themselves, and the
+ *   Warehouse manager portal, are not tied to a customer account).
+ * - Prepaid only for customers with prepaid activated.
+ * Returns the account whose balance pays a prepaid order (empty for the other methods).
+ */
+export async function assertBillingAllowed(paymentMethod: string, payload: any, currentUser: any): Promise<string> {
+  if (paymentMethod !== 'invoice' && paymentMethod !== 'prepaid') return '';
+  if (paymentMethod === 'invoice' && currentUser?.role === 'Warehouse manager') return '';
+  const accountId = await billingAccountId(currentUser, payload.agentId);
+  if (paymentMethod === 'invoice') {
+    if (!accountId && isStaff(currentUser)) return '';
+    if (!(await billingOptions(accountId)).invoiceLater) throw new AppError('Invoice Later is not approved for this customer. Choose another payment method.', 403);
+    return '';
+  }
+  if (!accountId) throw new AppError('Prepaid needs a customer account. Choose the agent or office the order is for.', 400);
+  if (!(await billingOptions(accountId)).prepaidEnabled) throw new AppError('Prepaid is not active for this customer.', 403);
+  return accountId;
+}

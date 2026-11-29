@@ -5,6 +5,7 @@ import { config } from '../../config/env';
 import { getStripe, isStripeConfigured } from './stripe.client';
 import { createSetupIntent, getCustomerId, listCards, removeCard, resolveCardOwner, setDefaultCard } from './card.service';
 import { cardsForOrder, chargeOrder } from './charge.service';
+import { billingAccountId, billingOptions, prepaidHistory, topUpPrepaid, updateBillingAccount } from './prepaid.service';
 
 const user = (req: Request) => (req as any).user;
 
@@ -52,4 +53,25 @@ export const postChargeOrder = asyncHandler(async (req: Request, res: Response) 
   getStripe();
   const data = await chargeOrder(String(req.params.id), String(req.body?.paymentMethodId || ''), user(req));
   return ApiResponse.success(res, 200, 'Payment processed', data);
+});
+
+/** What the checkout may offer: Prepaid (with balance) and Invoice Later. Staff pass ?userId= for the customer they order for. */
+export const getBilling = asyncHandler(async (req: Request, res: Response) => {
+  const accountId = await billingAccountId(user(req), req.query.userId);
+  return ApiResponse.success(res, 200, 'Billing options retrieved', await billingOptions(accountId));
+});
+
+export const getAccount = asyncHandler(async (req: Request, res: Response) => {
+  const id = String(req.params.userId);
+  return ApiResponse.success(res, 200, 'Billing account retrieved', { ...(await billingOptions(id)), history: await prepaidHistory(id) });
+});
+
+export const patchAccount = asyncHandler(async (req: Request, res: Response) => {
+  const data = await updateBillingAccount(String(req.params.userId), req.body || {});
+  return ApiResponse.success(res, 200, 'Billing account updated', data);
+});
+
+export const postTopUp = asyncHandler(async (req: Request, res: Response) => {
+  const data = await topUpPrepaid(String(req.params.userId), req.body?.amount, req.body?.note, user(req));
+  return ApiResponse.success(res, 201, 'Prepaid balance updated', data);
 });

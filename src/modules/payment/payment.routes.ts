@@ -5,10 +5,14 @@ import { UserRole } from '../auth/user.model';
 import {
   deleteCard,
   getCards,
+  getAccount,
+  getBilling,
   getOrderCards,
   getPaymentConfig,
+  patchAccount,
   patchDefaultCard,
   postChargeOrder,
+  postTopUp,
   postSetupIntent,
 } from './payment.controller';
 
@@ -30,5 +34,12 @@ router.delete('/cards/:paymentMethodId', deleteCard);
 // Cards that can pay an order, and charging it (amount comes from the order on the server).
 router.get('/orders/:id/cards', getOrderCards);
 router.post('/orders/:id/charge', postChargeOrder);
+
+// Checkout options (Prepaid tab with balance, Invoice Later tab) for the customer paying.
+router.get('/billing', getBilling);
+// Staff only: activate prepaid / approve Invoice Later for a customer, add money, read the balance history.
+router.get('/accounts/:userId', authorizeRoles(...STAFF_ROLES), getAccount);
+router.patch('/accounts/:userId', authorizeRoles(...STAFF_ROLES), patchAccount);
+router.post('/accounts/:userId/top-up', authorizeRoles(...STAFF_ROLES), postTopUp);
 
 export const paymentRoutes = router;
