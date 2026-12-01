@@ -14,12 +14,17 @@ import {
   postChargeOrder,
   postTopUp,
   postSetupIntent,
+  runRenewalJob,
 } from './payment.controller';
 
 /** Roles that pay for orders (customers) or take payment for them (staff). Field and warehouse roles have no access. */
 const PAYER_ROLES: UserRole[] = [...STAFF_ROLES, 'Agent', 'Assistant', 'Team Lead'];
 
 const router = Router();
+
+// Daily renewal job (Vercel cron calls GET). Authorised by CRON_SECRET inside the handler, so it sits above `authenticate`.
+router.get('/renewals/run', runRenewalJob);
+router.post('/renewals/run', runRenewalJob);
 
 router.use(authenticate);
 router.use(authorizeRoles(...PAYER_ROLES));

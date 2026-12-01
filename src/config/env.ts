@@ -34,6 +34,8 @@ export const config = {
     secretKey: (process.env.STRIPE_SECRET_KEY || '').trim(),
     publishableKey: (process.env.STRIPE_PUBLISHABLE_KEY || '').trim(),
   },
+  /** Optional. Shared secret for the daily renewal job (Vercel cron sends it as "Authorization: Bearer <CRON_SECRET>"). */
+  cronSecret: (process.env.CRON_SECRET || '').trim(),
   admin: {
     email: process.env.ADMIN_EMAIL || '',
     password: process.env.ADMIN_PASSWORD || '',

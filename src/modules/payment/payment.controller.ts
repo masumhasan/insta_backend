@@ -1,4 +1,7 @@
 import { Request, Response } from 'express';
+import { timingSafeEqual } from 'crypto';
+import { AppError } from '../../utils/apiError';
+import { runRenewals } from './renewal.service';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiResponse } from '../../utils/apiResponse';
 import { config } from '../../config/env';
@@ -9,6 +12,16 @@ import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { billingAccountId, billingOptions, prepaidHistory, prepaidSource, topUpPrepaid, updateBillingAccount } from './prepaid.service';
 
 const user = (req: Request) => (req as any).user;
+
+/** Daily renewal job. Not a user route: guarded by CRON_SECRET (Vercel cron sends "Authorization: Bearer <CRON_SECRET>"). */
+export const runRenewalJob = asyncHandler(async (req: Request, res: Response) => {
+  getStripe(); // 503 without Stripe keys: nothing is charged
+  if (!config.cronSecret) throw new AppError('Renewals not configured. Set CRON_SECRET on the server.', 503);
+  const given = Buffer.from(String(req.headers.authorization || ''));
+  const want = Buffer.from(`Bearer ${config.cronSecret}`);
+  if (given.length !== want.length || !timingSafeEqual(given, want)) throw new AppError('Unauthorized.', 401);
+  return ApiResponse.success(res, 200, 'Renewals processed', await runRenewals());
+});
 
 /** Whether card payments are on, and the publishable key the portals can fall back to. */
 export const getPaymentConfig = asyncHandler(async (_req: Request, res: Response) => {

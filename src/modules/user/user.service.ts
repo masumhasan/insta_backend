@@ -1,5 +1,6 @@
 import { User, USER_ROLES } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
+import { formatUsDate } from '../../utils/formatUsDate';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 import { NotificationService } from '../notification/notification.service';
@@ -72,7 +73,7 @@ export class UserService {
       role: u.role,
       phone: u.phone || '',
       address: u.address || u.crm?.address || '',
-      joinDate: u.joinDate || new Date(u.createdAt).toLocaleDateString(),
+      joinDate: u.joinDate || formatUsDate(u.createdAt),
       imageUrl: u.imageUrl || u.image || '',
       publicId: u.publicId || '',
       image: u.imageUrl || u.image || '',
@@ -98,7 +99,7 @@ export class UserService {
           ? u.crm.notes.map((n: any) => ({
               id: n.id || String(n._id || Date.now()),
               text: n.text || n.note || '',
-              date: n.date || (n.createdAt ? new Date(n.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Recently'),
+              date: n.date || (n.createdAt ? `${formatUsDate(n.createdAt)}, ${new Date(n.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}` : 'Recently'),
               author: n.author || 'Current User',
               initials: n.initials || 'CU',
             }))
@@ -376,7 +377,7 @@ export class UserService {
     const mentioned = await extractMentions(text, payload.mentions);
 
     const now = new Date();
-    const formattedDate = `${now.toLocaleString('default', { month: 'short' })} ${now.getDate()}, ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const formattedDate = `${formatUsDate(now)}, ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
     const author = actor?.name || payload.author || 'Current User';
     const initials = payload.initials || author.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase() || 'CU';
 
@@ -399,7 +400,7 @@ export class UserService {
     user.crm = { ...existingCrm, notes };
     user.contactNote = text;
 
-    const todayDateStr = now.toLocaleDateString('en-US');
+    const todayDateStr = formatUsDate(now);
     if (!user.lastContactDate) {
       user.lastContactDate = todayDateStr;
       user.crm.lastContactDate = todayDateStr;

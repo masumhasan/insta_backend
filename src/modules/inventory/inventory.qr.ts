@@ -32,8 +32,8 @@ export async function buildInventoryQrSvg(item: {
     .join('');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="270" viewBox="0 0 600 270">
-  <rect width="600" height="270" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="2in" height="1in" viewBox="0 0 600 300">
+  <rect width="600" height="300" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
   <rect x="0" y="0" width="600" height="44" rx="16" fill="#0f172a"/>
   <rect x="0" y="28" width="600" height="16" fill="#0f172a"/>
   <text x="20" y="28" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">INSTAPOST ASSET TAG</text>
@@ -58,23 +58,18 @@ export function buildInventoryLabelPdf(item: {
   owner?: string;
   qty?: number;
 }): Buffer {
+  // Page is one 2" x 1" Rollo label (144 x 72 pt): QR on the left, name, Code-128 bars and code on the right.
   const qr = QRCode.create(item.barcode, { errorCorrectionLevel: 'M' });
   const size = qr.modules.size;
-  const modPt = Math.min(5.2, 150 / Math.max(size, 1));
-  const qrOriginX = 54;
-  const qrOriginY = 560;
+  const modPt = Math.min(2.2, 58 / Math.max(size, 1));
+  const qrOriginX = 6;
+  const qrOriginY = 7;
+  const textX = 68;
 
   const ops: string[] = [
-    '0.06 0.09 0.16 rg',
-    '42 715 528 36 re f',
-    'BT /F2 14 Tf 1 1 1 rg 1 0 0 1 56 728 Tm (INSTAPOST — INVENTORY QR & BARCODE LABEL) Tj ET',
     '0 0 0 rg',
-    'BT /F2 14 Tf 1 0 0 1 235 685 Tm (' + escapePdf(item.name.slice(0, 44)) + ') Tj ET',
-    'BT /F1 10 Tf 1 0 0 1 235 664 Tm (Barcode / QR Payload: ' + escapePdf(item.barcode) + ') Tj ET',
-    'BT /F1 10 Tf 1 0 0 1 235 648 Tm (Type: ' + escapePdf(item.type) + '  |  Qty: ' + String(item.qty ?? 0) + ') Tj ET',
-    'BT /F1 10 Tf 1 0 0 1 235 632 Tm (Serial: ' + escapePdf(item.serialNo || 'N/A') + ') Tj ET',
-    'BT /F1 10 Tf 1 0 0 1 235 616 Tm (Agent: ' + escapePdf(item.owner || 'Instapost LLC') + ') Tj ET',
-    'BT /F1 10 Tf 1 0 0 1 235 600 Tm (Location: ' + escapePdf(item.location || 'Main Warehouse') + ') Tj ET',
+    'BT /F2 6.5 Tf 1 0 0 1 ' + textX + ' 61 Tm (' + escapePdf(item.name.slice(0, 20)) + ') Tj ET',
+    'BT /F1 5 Tf 1 0 0 1 ' + textX + ' 53 Tm (' + escapePdf(item.type.slice(0, 26)) + ') Tj ET',
   ];
 
   // Draw crisp vector QR code modules
@@ -88,21 +83,19 @@ export function buildInventoryLabelPdf(item: {
     }
   }
 
-  // Draw crisp vector Code-128 barcode below metadata
+  // Draw crisp vector Code-128 barcode
   const code128 = code128Bars(item.barcode);
-  const scaleX = Math.min(2.5, 310 / Math.max(code128.totalWidth, 1));
-  const barOriginX = 235;
-  const barOriginY = 532;
+  const scaleX = Math.min(1.5, 70 / Math.max(code128.totalWidth, 1));
   for (const b of code128.bars) {
-    ops.push(`${(barOriginX + b.x * scaleX).toFixed(2)} ${barOriginY} ${(b.width * scaleX).toFixed(2)} 46 re f`);
+    ops.push(`${(textX + b.x * scaleX).toFixed(2)} 20 ${(b.width * scaleX).toFixed(2)} 28 re f`);
   }
-  ops.push(`BT /F2 11 Tf 1 0 0 1 235 514 Tm (${escapePdf(item.barcode)}) Tj ET`);
+  ops.push(`BT /F2 6 Tf 1 0 0 1 ${textX} 11 Tm (${escapePdf(item.barcode)}) Tj ET`);
 
   const stream = ops.join('\n');
   const objects = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
     '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 144 72] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n',
     '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
     '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
     `6 0 obj\n<< /Length ${Buffer.byteLength(stream, 'utf8')} >>\nstream\n${stream}\nendstream\nendobj\n`,

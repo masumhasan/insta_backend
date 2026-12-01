@@ -3,7 +3,7 @@ import { User } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
-import { applyPostFields, postTypeClause, postTypesOf } from './inventory.postTypes';
+import { applyPostFields, postTypeClause, postTypeLayouts, postTypesOf } from './inventory.postTypes';
 import { applyRenewalFields } from './inventory.renewal';
 import { canonicalItemType } from './inventory.categories';
 import { importInventoryRows } from './inventory.import';
@@ -117,7 +117,8 @@ export const ownerScopeFilter = (user: any, ownedOnly: boolean) => {
   return ownedOnly ? own : { $or: [own, rental] };
 };
 
-const formatInventoryItem = async (item: any, idx = 0) => {
+const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>) => {
+  const layouts = shapes ?? (item.visualizerLayout ? await postTypeLayouts() : undefined);
   const barcode = resolveBarcode(item, idx);
   const qrCode = await generateQrDataUrl(barcode);
   const status = item.status && String(item.status).trim() !== ''
@@ -142,6 +143,8 @@ const formatInventoryItem = async (item: any, idx = 0) => {
     compatiblePostTypes: postTypesOf(item),
     ply: item.ply || '',
     visualizerLayout: item.visualizerLayout || '',
+    // The Sign Visualizer drawing of that post type; '' (type removed, or never set) = the order form guesses from the post name.
+    visualizerShape: layouts?.get(String(item.visualizerLayout || '').toLowerCase()) || '',
     renewalCharge: Number(item.renewalCharge) || 0,
     renewalStartDays: Number(item.renewalStartDays) || 0,
     renewalPeriodDays: Number(item.renewalPeriodDays) || 0,
@@ -224,7 +227,8 @@ export class InventoryService {
 
     const filter = and.length ? { $and: and } : {};
     const items = await Inventory.find(filter).sort({ createdAt: -1 }).lean();
-    return Promise.all(items.map((item, idx) => formatInventoryItem(item, idx)));
+    const shapes = await postTypeLayouts();
+    return Promise.all(items.map((item, idx) => formatInventoryItem(item, idx, shapes)));
   }
 
   /** One item by id or by any code, within the caller's inventory visibility (used by the label print page). */
@@ -247,7 +251,7 @@ export class InventoryService {
     const status = payload.status || defaultStatusOf(available);
     const itemType = canonicalItemType(payload.itemType || 'Sign Post');
     const postFields: any = {};
-    applyPostFields(postFields, payload, itemType, true);
+    await applyPostFields(postFields, payload, itemType, true);
     applyRenewalFields(postFields, payload, itemType);
     const owner = await resolveOwner(payload);
     const assignedAgent = owner.ownerName;
@@ -336,7 +340,7 @@ export class InventoryService {
     if (payload.assignedAgentId !== undefined && payload.ownerId === undefined) {
       existing.assignedAgentId = payload.assignedAgentId || null;
     }
-    applyPostFields(existing, payload, existing.itemType || '', false);
+    await applyPostFields(existing, payload, existing.itemType || '', false);
     applyRenewalFields(existing, payload, existing.itemType || '');
     if (payload.office !== undefined) existing.office = payload.office;
     // `barcode` in the body is the displayed code and is ignored; only `customBarcode` relabels the item ('' clears it).

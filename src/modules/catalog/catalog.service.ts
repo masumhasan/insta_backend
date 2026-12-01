@@ -10,6 +10,7 @@ import { normaliseItemOptions } from './catalog.addons';
 import { byDisplayOrder, cleanDisplayOrder } from './catalog.order';
 import { assertInstallerRate } from './catalog.installerRates';
 import { assertPrintTemplate } from './catalog.printTemplates';
+import { assertPostType } from '../inventory/inventory.postTypes';
 
 export class CatalogService {
   // Warehouses
@@ -336,6 +337,7 @@ export class CatalogService {
     }
     if (data.type === 'installer_charge') await assertInstallerRate(data);
     if (data.type === 'print_template') assertPrintTemplate(data);
+    if (data.type === 'post_type') assertPostType(data);
     const item = await ServiceItem.create(data);
     return {
       id: item._id.toString(),
@@ -353,6 +355,7 @@ export class CatalogService {
 
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields(payload);
     const data = { ...payload };
+    if (existing.type === 'post_type') assertPostType({ name: data.name ?? existing.name, options: data.options ?? existing.options });
     if (existing.type === 'print_template') {
       assertPrintTemplate({ category: data.category ?? existing.category, imageUrl: hasImageUpdate ? imageUrl : existing.imageUrl, options: data.options ?? existing.options });
     }

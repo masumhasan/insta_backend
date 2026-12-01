@@ -351,6 +351,7 @@ export class OrderService {
       nextStatuses: nextStatuses(order, currentUser),
       canReschedule: canRescheduleFor(order, currentUser, await getReschedulePolicy()),
       renewals: await renewalsForOrder(order),
+      ...(isStaff(currentUser) ? { renewalCharges: (order as any).renewalCharges || [] } : {}),
     };
   }
 

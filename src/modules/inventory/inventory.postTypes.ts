@@ -1,4 +1,5 @@
 import { AppError } from '../../utils/apiError';
+import { ServiceItem } from '../catalog/service.model';
 
 /**
  * Post-type compatibility for main panels and riders.
@@ -53,16 +54,30 @@ export function postTypeClause(types: string[]) {
   };
 }
 
-/** Sign Visualizer layouts a Sign post can be tied to (the portals draw one outline per layout). */
+/** The Sign Visualizer drawings. A post type (Items & Pricing > Categories) picks one of them. */
 export const POST_LAYOUTS = ['Hanging Post', 'Slider Post', 'Metal Frame', 'Commercial', 'Providence Post'] as const;
 
-/** Normalises the Sign Visualizer layout; '' clears it, anything unknown is a 400. */
-export function cleanLayout(v: unknown): string {
+/** Post type name (lower case) -> the drawing it uses: the built-in drawings plus the managed `post_type` list. */
+export async function postTypeLayouts(): Promise<Map<string, string>> {
+  const rows = await ServiceItem.find({ type: 'post_type' }).select('name options.layout').lean();
+  const map = new Map<string, string>(POST_LAYOUTS.map((l) => [l.toLowerCase(), l]));
+  for (const r of rows as any[]) map.set(String(r.name).trim().toLowerCase(), String(r.options?.layout || ''));
+  return map;
+}
+
+/** A post type row needs a name and one of the drawings. */
+export function assertPostType(data: { name?: unknown; options?: any }) {
+  const layout = String(data.options?.layout ?? '').trim();
+  if (!(POST_LAYOUTS as readonly string[]).includes(layout)) throw new AppError(`Choose a Sign Visualizer layout: ${POST_LAYOUTS.join(', ')}.`, 400);
+  if (!String(data.name ?? '').trim()) throw new AppError('Post type name is required.', 400);
+}
+
+/** Normalises the post type chosen on a Sign post (stored in `visualizerLayout`); '' clears it, an unknown name is a 400. */
+export function cleanLayout(v: unknown, types: Map<string, string>): string {
   const s = String(v ?? '').trim();
   if (!s) return '';
-  const hit = POST_LAYOUTS.find((l) => l.toLowerCase() === s.toLowerCase());
-  if (!hit) throw new AppError(`Sign Visualizer layout must be one of: ${POST_LAYOUTS.join(', ')}.`, 400);
-  return hit;
+  if (!types.has(s.toLowerCase())) throw new AppError('Choose a post type from Items & Pricing > Categories.', 400);
+  return s;
 }
 
 /** Normalises the rider ply value; anything else is a 400. */
@@ -79,14 +94,14 @@ export function cleanPly(v: unknown): string {
  * create, and on update only when the item type or post types are being changed (so stock edits on older
  * records without a post type keep working).
  */
-export function applyPostFields(target: any, payload: any, itemType: string, isCreate: boolean) {
+export async function applyPostFields(target: any, payload: any, itemType: string, isCreate: boolean) {
   const types = readPostTypes(payload);
   if (types !== undefined) {
     target.compatiblePostTypes = types;
     target.postType = types[0] || '';
   }
   if (payload?.ply !== undefined) target.ply = cleanPly(payload.ply);
-  if (payload?.visualizerLayout !== undefined) target.visualizerLayout = /^sign post$/i.test(itemType || '') ? cleanLayout(payload.visualizerLayout) : '';
+  if (payload?.visualizerLayout !== undefined) target.visualizerLayout = /^sign post$/i.test(itemType || '') ? cleanLayout(payload.visualizerLayout, await postTypeLayouts()) : '';
   const enforce = isCreate || types !== undefined || payload?.itemType !== undefined;
   if (enforce && NEEDS_POST_TYPE.test(itemType || '') && !postTypesOf(target).length) {
     throw new AppError('Select at least one Post Type for Main panel / Sign items.', 400);

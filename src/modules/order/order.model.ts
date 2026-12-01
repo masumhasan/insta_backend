@@ -107,6 +107,20 @@ export interface IOrderDocument extends Document {
     card?: { brand?: string; last4?: string };
     lastError?: { message?: string; code?: string; at?: Date };
   };
+  /** Sign post auto-renewal charges, one per post + renewal number (payment/renewal.service.ts). Never charged twice. */
+  renewalCharges?: {
+    postId: string;
+    postName: string;
+    number: number;
+    amount: number;
+    status: 'pending' | 'succeeded' | 'failed' | 'not_charged' | 'review';
+    attempts: number;
+    intentId?: string;
+    note?: string;
+    createdAt: Date;
+    lastAttemptAt?: Date;
+    chargedAt?: Date;
+  }[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -191,6 +205,7 @@ const orderSchema = new Schema<IOrderDocument>(
       },
     ],
     payment: { type: Schema.Types.Mixed, default: undefined },
+    renewalCharges: { type: [Schema.Types.Mixed], default: undefined },
     designApproval: { type: Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true }

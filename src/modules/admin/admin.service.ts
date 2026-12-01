@@ -3,6 +3,7 @@ import { Order } from '../order/order.model';
 import { getDashboardMetrics } from './dashboardMetrics.service';
 import type { TrendGranularity } from './dashboardTrends';
 import { AppError } from '../../utils/apiError';
+import { formatUsDate } from '../../utils/formatUsDate';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 
@@ -183,7 +184,7 @@ export class AdminService {
       id: o._id.toString(),
       title: `Order ${o.orderNumber || ''} - ${o.type || o.orderedItem}`,
       subtitle: `${o.user?.name || o.agentName || 'Agent'} placed order at ${o.propertyAddress || o.address || 'location'}`,
-      time: new Date(o.createdAt).toLocaleDateString(),
+      time: formatUsDate(o.createdAt),
       link: '/orders',
     }));
 

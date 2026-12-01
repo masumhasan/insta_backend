@@ -3,6 +3,7 @@ import { User } from '../auth/user.model';
 import { TechnicianInvoice } from './invoice.model';
 import { recalculateTechTotals } from './technicianInvoice.service';
 import { Counter, nextSequence } from '../inventory/counter.model';
+import { formatUsDate } from '../../utils/formatUsDate';
 
 /**
  * Technician Charge (Settings): what an installer is paid per service. Each rate is an `installer_charge` catalog item
@@ -71,7 +72,7 @@ export async function recordTechnicianPayout(order: any, now = new Date()) {
       orderId: orderNumber,
       address: order.address || '-',
       date: isoDay(now),
-      dateTimeLabel: now.toLocaleString('en-US'),
+      dateTimeLabel: `${formatUsDate(now)}, ${now.toLocaleTimeString('en-US')}`,
       aboveGroundSqFt: 0,
       belowGroundSqFt: 0,
       services: payoutLines(order, rates),

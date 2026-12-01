@@ -24,7 +24,8 @@ export interface IServiceItemDocument extends Document {
     | 'academy'
     | 'entry_method'
     | 'info_popup'
-    | 'print_template';
+    | 'print_template'
+    | 'post_type';
   name: string;
   category?: string;
   price: number;
@@ -65,6 +66,7 @@ const serviceItemSchema = new Schema<IServiceItemDocument>(
         'entry_method',
         'info_popup',
         'print_template',
+        'post_type',
       ],
       index: true,
     },

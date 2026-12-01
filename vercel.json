@@ -5,6 +5,11 @@
       "source": "/(.*)",
       "destination": "/api"
     }
+  ],
+  "crons": [
+    {
+      "path": "/payments/renewals/run",
+      "schedule": "0 14 * * *"
+    }
   ]
 }
-

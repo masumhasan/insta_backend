@@ -1,6 +1,7 @@
 import { AppSetting, MediaTask, CalendarEvent, MediaDelivery } from './ops.model';
 import { NotificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/apiError';
+import { formatUsDate } from '../../utils/formatUsDate';
 
 /**
  * Operations service handling settings, working hours, photographer calendars, media tasks, and delivery galleries.
@@ -73,7 +74,7 @@ export class OpsService {
     const entry = {
       id: `note-${Date.now()}`,
       author: payload.author || 'Sign Company',
-      createdAt: new Date().toLocaleString(),
+      createdAt: `${formatUsDate(new Date())}, ${new Date().toLocaleTimeString('en-US')}`,
       text,
     };
     task.notes.unshift(entry as any);

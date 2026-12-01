@@ -135,7 +135,7 @@ export class OrderLifecycleService {
       await NotificationService.safeNotify({
         recipientRole: 'Warehouse manager',
         title: `Due Date Approved (${order.orderNumber})`,
-        message: `Due date updated to ${nextDate}.`,
+        message: `Due date updated to ${formatUsDate(nextDate)}.`,
         type: 'due_date',
         referenceId: order.orderNumber,
       });
