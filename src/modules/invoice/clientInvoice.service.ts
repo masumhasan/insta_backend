@@ -6,6 +6,7 @@ import { formatUsDate, usDatesInText } from '../../utils/formatUsDate';
 import { buildInvoicePdfBuffer, type IPdfLine } from './invoice.pdf';
 import { Counter, nextSequence } from '../inventory/counter.model';
 import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
+import { invoiceBalance, parseRecordPayment } from './clientInvoice.payments';
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
@@ -82,6 +83,8 @@ export const formatClientInvoice = (doc: any) => ({
   notes: doc.notes || '',
   lineItems: Array.isArray(doc.lineItems) ? doc.lineItems : [],
   refunds: Array.isArray(doc.refunds) ? doc.refunds : [],
+  payments: Array.isArray(doc.payments) ? doc.payments : [],
+  ...invoiceBalance(doc),
   createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : undefined,
 });
 
@@ -216,32 +219,52 @@ export class ClientInvoiceService {
     }
   }
 
-  static async recordPayment(id: string, payload: { paymentAmount?: any; paymentMethod?: string; paymentDate?: string; reference?: string }) {
+  /**
+   * Staff record a manual payment (ACH / Check / Cash / Other) against an unpaid invoice. Partial payments are kept in
+   * `payments`; the invoice turns Paid once the balance reaches zero. An amount above the balance is refused.
+   */
+  static async recordPayment(id: string, body: any, user?: any) {
+    const input = parseRecordPayment(body);
     const doc = await findClientInvoiceOrThrow(id);
-    const amountNum = Number(String(payload.paymentAmount || '').replace(/[^0-9.-]/g, ''));
-    if (Number.isFinite(amountNum) && amountNum > 0) doc.price = amountNum;
-    doc.payment = 'Paid';
-    doc.paymentMethod = payload.paymentMethod || doc.paymentMethod || 'Check';
-    doc.paymentDate = payload.paymentDate || new Date().toISOString().split('T')[0];
-    doc.paymentReference = String(payload.reference || doc.paymentReference || '').trim();
-    await doc.save();
+    if (!['Unpaid', 'Failed'].includes(String(doc.payment))) throw new AppError('This invoice has no unpaid balance.', 400);
 
-    if (doc.orderId) {
-      await Order.updateOne(
-        { orderNumber: doc.orderId },
-        { $set: { paymentStatus: 'Paid', totalAmount: doc.price, price: `$${doc.price.toFixed(2)}` } }
-      ).catch(() => {});
+    const { balanceDue } = invoiceBalance(doc);
+    const amount = Number(input.amount.toFixed(2));
+    if (amount > balanceDue + 0.001) throw new AppError(`Payment exceeds the balance due ($${balanceDue.toFixed(2)}).`, 400);
+
+    const remaining = Number((balanceDue - amount).toFixed(2));
+    const entry = {
+      id: `pay-${Date.now()}`,
+      amount,
+      method: input.method,
+      reference: input.reference,
+      date: input.date || new Date().toISOString().split('T')[0],
+      recordedBy: user?.name || 'Staff',
+      recordedAt: new Date().toISOString(),
+    };
+    const set: Record<string, unknown> = { paymentMethod: entry.method, paymentDate: entry.date, paymentReference: entry.reference };
+    if (remaining <= 0) set.payment = 'Paid';
+    // Only applies if nobody else recorded a payment meanwhile (stops a double submit from over-paying).
+    const res = await ClientInvoice.updateOne(
+      { _id: doc._id, payment: { $in: ['Unpaid', 'Failed'] }, payments: { $size: (doc.payments || []).length } },
+      { $push: { payments: entry }, $set: set }
+    );
+    if (!res.matchedCount) throw new AppError('This invoice was just updated. Reload it and try again.', 409);
+
+    if (remaining <= 0 && doc.orderId) {
+      await Order.updateOne({ orderNumber: doc.orderId }, { $set: { paymentStatus: 'Paid' } }).catch(() => {});
     }
 
     await NotificationService.safeNotify({
       recipientRole: 'Sign company',
-      title: `Invoice Paid (${doc.invoiceNo})`,
-      message: `Payment of $${doc.price.toFixed(2)} via ${doc.paymentMethod} recorded for ${doc.clientName}.`,
+      title: remaining <= 0 ? `Invoice Paid (${doc.invoiceNo})` : `Partial Payment (${doc.invoiceNo})`,
+      message: `Payment of $${amount.toFixed(2)} via ${entry.method}${entry.reference ? ` (${entry.reference})` : ''} recorded for ${doc.clientName}.${remaining > 0 ? ` Balance due $${remaining.toFixed(2)}.` : ''}`,
       type: 'order',
       referenceId: doc.invoiceNo,
     });
 
-    return formatClientInvoice(doc.toObject());
+    const fresh = await ClientInvoice.findById(doc._id).lean();
+    return formatClientInvoice(fresh);
   }
 
   static async refundInvoice(id: string, payload: { type: 'full' | 'partial'; amount: number; reason?: string }) {
@@ -313,6 +336,14 @@ export class ClientInvoiceService {
       { text: `Discount: -$${Number(inv.discountAmount || 0).toFixed(2)}` },
       { text: `Tax: $${Number(inv.taxAmount || 0).toFixed(2)}` },
       { text: `TOTAL AMOUNT: $${Number(inv.price).toFixed(2)}`, bold: true, size: 12 },
+      ...((inv.payments || []).length
+        ? [
+            { text: '' },
+            { text: 'PAYMENTS RECEIVED', bold: true },
+            ...inv.payments.map((p) => ({ text: `  - [${formatUsDate(p.date)}] ${p.method}${p.reference ? ` (${p.reference})` : ''}: ${Number(p.amount).toFixed(2)}` })),
+            { text: `Balance due: ${invoiceBalance(inv).balanceDue.toFixed(2)}`, bold: true },
+          ]
+        : []),
       ...(refundedTotal > 0
         ? [
             { text: '' },

@@ -1,12 +1,13 @@
 import { AppError } from '../../utils/apiError';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
-import { billingAccountId, billingOptions } from '../payment/prepaid.service';
+import { billingAccountId, billingOptions, prepaidSource } from '../payment/prepaid.service';
 
 /**
  * Checks that the chosen payment method is allowed for this customer:
  * - Invoice Later only for customers the sign company approved (staff placing an order for themselves, and the
  *   Warehouse manager portal, are not tied to a customer account).
- * - Prepaid only for customers with prepaid activated.
+ * - Prepaid only for customers with prepaid activated, or whose office has it (all agents of an office share the
+ *   office balance, see prepaidSource).
  * Returns the account whose balance pays a prepaid order (empty for the other methods).
  */
 export async function assertBillingAllowed(paymentMethod: string, payload: any, currentUser: any): Promise<string> {
@@ -19,6 +20,7 @@ export async function assertBillingAllowed(paymentMethod: string, payload: any, 
     return '';
   }
   if (!accountId) throw new AppError('Prepaid needs a customer account. Choose the agent or office the order is for.', 400);
-  if (!(await billingOptions(accountId)).prepaidEnabled) throw new AppError('Prepaid is not active for this customer.', 403);
-  return accountId;
+  const source = await prepaidSource(accountId);
+  if (!source.prepaidEnabled) throw new AppError('Prepaid is not active for this customer.', 403);
+  return source.accountId;
 }

@@ -26,6 +26,12 @@ export interface IUserDocument extends Document {
   role: UserRole;
   company?: string;
   office?: string;
+  /** Agent only: the office (Team Lead / Office Manager account) the agent was moved into by staff; '' = independent. */
+  officeId?: string;
+  /** Agent only: who pays this agent's orders. '' follows the office's `officePays`. */
+  payer?: 'office' | 'agent' | '';
+  /** Office only: default for its agents, true = orders of its agents draw from the office prepaid balance. */
+  officePays?: boolean;
   brokerage?: string;
   /** Brokerage catalog item (ServiceItem type "brokerage") the agent is linked to; `brokerage` holds its name. */
   brokerageId?: string;
@@ -42,6 +48,9 @@ export interface IUserDocument extends Document {
   /** When the user acknowledged the Terms & Conditions pop-up, and which version of the text it was. */
   termsAcceptedAt?: Date;
   termsVersion?: string;
+  /** Same record for the Sign Company's Terms & Pricing pop-up (version = when that text was last saved). */
+  pricingTermsAcceptedAt?: Date;
+  pricingTermsVersion?: string;
   /** Stripe customer that holds this user's saved cards (set on first card setup). */
   stripeCustomerId?: string;
   teamLeadApplication?: {
@@ -94,6 +103,9 @@ const userSchema = new Schema<IUserDocument>(
     role: { type: String, enum: USER_ROLES, default: 'Agent', index: true },
     company: { type: String, default: 'Instapost' },
     office: { type: String, default: '' },
+    officeId: { type: String, default: '', index: true },
+    payer: { type: String, enum: ['office', 'agent', ''], default: '' },
+    officePays: { type: Boolean, default: false },
     brokerage: { type: String, default: '' },
     brokerageId: { type: String, default: '' },
     howDidYouHear: { type: String, default: '', trim: true },
@@ -111,6 +123,8 @@ const userSchema = new Schema<IUserDocument>(
     stripeCustomerId: { type: String, default: '', select: false },
     termsAcceptedAt: { type: Date },
     termsVersion: { type: String, default: '' },
+    pricingTermsAcceptedAt: { type: Date },
+    pricingTermsVersion: { type: String, default: '' },
     teamLeadApplication: { type: Schema.Types.Mixed, default: { status: 'none' } },
     crm: { type: Schema.Types.Mixed, default: {} },
     lastContactDate: { type: String, default: '' },

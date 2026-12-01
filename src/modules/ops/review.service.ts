@@ -57,7 +57,7 @@ async function clean(payload: any, partial: boolean) {
   if (payload.state !== undefined) out.state = str(payload.state).slice(0, 40);
   if (payload.reviewerType !== undefined) {
     if (!(REVIEWER_TYPES as readonly string[]).includes(payload.reviewerType)) {
-      throw new AppError('Reviewer type must be agent or sign_company', 400);
+      throw new AppError('Reviewer type must be agent, sign_company or office', 400);
     }
     out.reviewerType = payload.reviewerType;
   }

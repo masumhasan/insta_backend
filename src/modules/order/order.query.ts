@@ -4,7 +4,8 @@ import { Order } from './order.model';
  * Sorting and date-range filtering for GET /orders.
  *
  * Query params:
- *   sortBy   = orderDate (default, newest first) | dueDate | completedDate
+ *   sortBy   = orderDate (default, newest first) | dueDate | completedDate | orderNumber | type | address | agent
+ *              | installerName | status | totalAmount
  *   sortDir  = desc (default) | asc
  *   dateField = order (default) | due | completed   (which date startDate/endDate apply to)
  *
@@ -19,6 +20,14 @@ const SORT_FIELDS: Record<string, string> = {
   dueDate: 'dueAt',
   completedDate: 'completedAt',
   completedAt: 'completedAt',
+  // Column sorts from the order tables (text sorts ignore case, blanks come last).
+  orderNumber: 'orderNumber',
+  type: 'type',
+  address: 'address',
+  agent: 'agent',
+  installerName: 'installerName',
+  status: 'status',
+  totalAmount: 'totalAmount',
 };
 
 const textOf = (path: string) => ({ $cond: [{ $eq: [{ $type: path }, 'string'] }, path, ''] });
@@ -76,13 +85,13 @@ export async function listOrders(filter: Record<string, any>, q: IListQuery, ski
     { $match: filter },
     { $addFields: { dueAt: DUE_AT } },
     ...(range ? [{ $match: range }] : []),
-    { $addFields: { _sortMissing: { $cond: [{ $ifNull: [`$${field}`, false] }, 0, 1] } } },
+    { $addFields: { _sortMissing: { $cond: [{ $in: [{ $ifNull: [`$${field}`, null] }, [null, '']] }, 1, 0] } } },
     {
       $facet: {
         rows: [{ $sort: { _sortMissing: 1, [field]: dir, createdAt: -1, _id: -1 } }, { $skip: skip }, { $limit: limit }],
         total: [{ $count: 'n' }],
       },
     },
-  ]);
+  ]).collation({ locale: 'en', strength: 2, numericOrdering: true });
   return { orders: (result?.rows || []) as any[], total: Number(result?.total?.[0]?.n) || 0 };
 }

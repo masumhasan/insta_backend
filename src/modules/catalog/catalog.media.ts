@@ -2,6 +2,9 @@ import { Request, Response } from 'express';
 import { ServiceItem } from './service.model';
 import { Package } from './package.model';
 import { listAddOns } from './catalog.addons';
+import { byDisplayOrder } from './catalog.order';
+import { MEDIA_ORDER_KEY, MediaSection, orderSections } from './catalog.mediaSections';
+import { AppSetting } from '../ops/ops.model';
 import { AppError } from '../../utils/apiError';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -9,7 +12,7 @@ import { isStaff } from '../../middlewares/roleGuard.middleware';
 
 /**
  * What the Media Services order form offers, built from the catalog:
- * - Photography / Videography: `settings_service` items of the "Media Services" category (Items & Pricing → Services),
+ * - Photography / Videography: `settings_service` items of the "Media Services", "Photography", "Videography" or "A La Carte Services" category (Items & Pricing → Services),
  *   split by `options.mediaGroup` when set, else by name / icon (video words → videography, photo words → photography).
  * - Media Packages: `Package` rows of the `media` category.
  * - Extras (Additional Services step): the other media services (virtual staging, floor plans, …) and the
@@ -29,17 +32,32 @@ export type MediaOffering = {
   features: string[];
   durationMinutes: number;
   linked: string[];
+  /** Icon chosen in Service Setup (camera, video, drone, ...); '' for packages. */
+  iconType: string;
+  /** Icon per feature line (the service of the same name), '' when unknown. */
+  featureIcons: string[];
+  /** Video link of a service with "Add Video" on; the card thumbnail plays it. */
+  videoUrl: string;
 };
 
 export const DEFAULT_MEDIA_DURATION = 60;
 const VIDEO = /video|film|walk-?through|reel/i;
 const PHOTO = /photo|hdr|twilight/i;
+/** Service categories that belong to the Media Services form (the catalog has no fixed category list). */
+const MEDIA_CATEGORY = /media|photograph|videograph|a la carte/i;
+const A_LA_CARTE = /a la carte/i;
 const norm = (v: unknown) => String(v ?? '').trim().toLowerCase();
 const minutes = (v: unknown) => (Number(v) > 0 ? Math.round(Number(v)) : 0);
+
+const isALaCarte = (item: any) => A_LA_CARTE.test(String(item.category || item.options?.type || '')) || item.options?.mediaGroup === 'extra';
 
 function serviceGroup(item: any): MediaGroup {
   const o = item.options || {};
   if (['photography', 'videography', 'extra'].includes(o.mediaGroup)) return o.mediaGroup;
+  const cat = String(item.category || o.type || '');
+  if (A_LA_CARTE.test(cat)) return 'extra';
+  if (/photograph/i.test(cat)) return 'photography';
+  if (/videograph/i.test(cat)) return 'videography';
   if (o.iconType === 'video' || VIDEO.test(item.name)) return 'videography';
   if (PHOTO.test(item.name) || o.iconType === 'camera') return 'photography';
   return 'extra';
@@ -57,12 +75,23 @@ function canSee(user: any, visibility: unknown, agents: unknown, offices: unknow
 }
 
 export async function loadMediaOfferings(user: any) {
-  const [services, packages, addOns] = await Promise.all([
+  const [services, packages, addOns, categories, orderSetting] = await Promise.all([
     ServiceItem.find({ type: 'settings_service', 'options.active': { $ne: false }, 'options.addOn': { $ne: true } }).sort({ price: 1 }).lean(),
     Package.find({ $or: [{ category: 'media' }, { category: { $exists: false } }] }).sort({ price: 1 }).lean(),
     listAddOns('media_service', user),
+    ServiceItem.find({ type: 'service_category' }).sort({ createdAt: 1 }).lean(),
+    AppSetting.findOne({ key: MEDIA_ORDER_KEY }).lean(),
   ]);
-  const media = services.filter((s: any) => /media/i.test(String(s.category || s.options?.type || '')) || s.options?.mediaGroup);
+  // Lowest price first, unless a service/package has a Display Order (lower first, before the rest).
+  services.sort(byDisplayOrder((s: any) => s.options?.displayOrder));
+  packages.sort(byDisplayOrder((p: any) => p.displayOrder));
+  // Every Service Category belongs to the form (the older "Media Services" style names still match by word).
+  const categoryNames = new Set(categories.map((c: any) => norm(c.name)));
+  const media = services.filter((s: any) => {
+    const cat = String(s.category || s.options?.type || '');
+    return categoryNames.has(norm(cat)) || MEDIA_CATEGORY.test(cat) || s.options?.mediaGroup;
+  });
+  const iconByName = new Map(media.map((s: any) => [norm(s.name), String(s.options?.iconType || '')]));
   const durationByName = new Map(media.map((s: any) => [norm(s.name), minutes(s.options?.duration) || DEFAULT_MEDIA_DURATION]));
 
   const fromService = (s: any): MediaOffering => ({
@@ -76,6 +105,9 @@ export async function loadMediaOfferings(user: any) {
     features: Array.isArray(s.options?.features) ? s.options.features.map(String).filter(Boolean) : [],
     durationMinutes: minutes(s.options?.duration) || DEFAULT_MEDIA_DURATION,
     linked: Array.isArray(s.options?.linkedServices) ? s.options.linkedServices.map((l: any) => String(l?.name || '')).filter(Boolean) : [],
+    iconType: String(s.options?.iconType || ''),
+    featureIcons: [],
+    videoUrl: s.options?.addVideo ? String(s.options?.videoLink || '').trim() : '',
   });
   const fromPackage = (p: any): MediaOffering => {
     const features: string[] = (p.features || []).map((f: any) => String(typeof f === 'string' ? f : f?.name || '')).filter(Boolean);
@@ -91,19 +123,37 @@ export async function loadMediaOfferings(user: any) {
       features,
       durationMinutes: minutes(p.durationMinutes) || summed || DEFAULT_MEDIA_DURATION,
       linked: (p.linkedServices || []).filter((l: any) => l?.active !== false).map((l: any) => String(l?.name || '')).filter(Boolean),
+      iconType: '',
+      featureIcons: features.map((f) => iconByName.get(norm(f)) || ''),
+      videoUrl: '',
     };
   };
 
-  const visibleServices = media
-    .filter((s: any) => canSee(user, s.options?.visibility, s.options?.agents, s.options?.offices))
-    .map(fromService);
+  const visible = media.filter((s: any) => canSee(user, s.options?.visibility, s.options?.agents, s.options?.offices));
+  const visibleServices = visible.map(fromService);
+  const packageOffers = packages
+    .filter((p: any) => (p.category ? p.category === 'media' : !/open house|for sale|directional/i.test(String(p.title || ''))))
+    .filter((p: any) => canSee(user, p.visibility, p.agents, p.offices))
+    .map(fromPackage);
+  // Form sections: one per Service Category (A La Carte stays on the Additional Services step) plus the packages.
+  const sectionMap = new Map<string, MediaSection>(
+    categories.map((c: any) => [norm(c.name), { key: norm(c.name), title: c.name, imageUrl: c.imageUrl || '', items: [] }]),
+  );
+  visible.forEach((s: any, i: number) => {
+    if (isALaCarte(s)) return;
+    const name = String(s.category || s.options?.type || 'Media Services').trim();
+    if (!sectionMap.has(norm(name))) sectionMap.set(norm(name), { key: norm(name), title: name, imageUrl: '', items: [] });
+    sectionMap.get(norm(name))!.items.push(visibleServices[i]);
+  });
+  const sections = orderSections(
+    [...sectionMap.values(), { key: 'packages', title: 'Media Packages', imageUrl: '', items: packageOffers }],
+    orderSetting?.value,
+  );
   return {
+    sections,
     photography: visibleServices.filter((s) => s.group === 'photography'),
     videography: visibleServices.filter((s) => s.group === 'videography'),
-    packages: packages
-      .filter((p: any) => (p.category ? p.category === 'media' : !/open house|for sale|directional/i.test(String(p.title || ''))))
-      .filter((p: any) => canSee(user, p.visibility, p.agents, p.offices))
-      .map(fromPackage),
+    packages: packageOffers,
     // "A La Carte Services": every individual service from Items & Pricing → Services can also be added on its own.
     extras: visibleServices,
     addOns: addOns.map(
@@ -118,6 +168,9 @@ export async function loadMediaOfferings(user: any) {
         features: [],
         durationMinutes: 0,
         linked: [],
+        iconType: '',
+        featureIcons: [],
+        videoUrl: '',
       })
     ),
   };
@@ -140,7 +193,7 @@ export async function resolveMediaSelection(raw: any, user: any) {
       return hit;
     });
   const pkg = pick(offers.packages, ids(sel.packageId).slice(0, 1));
-  const services = pick([...offers.photography, ...offers.videography], ids(sel.serviceIds));
+  const services = pick(offers.sections.flatMap((s) => s.items).filter((o) => o.kind === 'service'), ids(sel.serviceIds));
   // A service already chosen as the main service is not charged twice as an a la carte item.
   const extras = pick(offers.extras, ids(sel.extraServiceIds).filter((id) => !services.some((s) => s.id === id)));
   const addOns = pick(offers.addOns, ids(sel.addOnIds));

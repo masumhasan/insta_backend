@@ -77,8 +77,8 @@ export class NotificationService {
   }
 
   /** Older "@handle" mentions (media task notes). New notes use notifyMentions in ./mentions with user ids. */
-  static async notifyMentions(text: string, authorName: string, referenceId: string = '') {
-    return notifyMentions({ text, author: { name: authorName }, referenceId });
+  static async notifyMentions(text: string, authorName: string, referenceId: string = '', mentions?: unknown) {
+    return notifyMentions({ text, mentions, author: { name: authorName }, referenceId });
   }
 
   /** A notification belongs to a user when it targets their id, email or role (or everyone). Staff may touch any. */

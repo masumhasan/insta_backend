@@ -35,6 +35,8 @@ const rowPayload = async (r: any) => {
     installed: Number(r.installed ?? 0) || 0,
     customBarcode: text(r.barcode),
   };
+  // Riders: allowed visualizer slots, e.g. "Top Rider 1|Bottom Rider 2" (empty = from the mount type).
+  if (text(r.riderSlots)) payload.riderSlots = text(r.riderSlots);
   for (const k of ['unitPrice', 'rentalPrice', 'installPrice', 'removalPrice', 'replacementCost', 'location', 'office', 'color', 'material', 'notes', 'ply']) {
     if (text(r[k])) payload[k] = text(r[k]);
   }

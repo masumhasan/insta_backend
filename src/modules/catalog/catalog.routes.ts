@@ -5,6 +5,7 @@ import { getMediaOfferings } from './catalog.media';
 import { guardItemType } from './catalog.typeGuard';
 import discountRoutes from './discount.routes';
 import { getPrintTemplates } from './catalog.printTemplates';
+import { getProcurementSummary } from './catalog.procurement';
 import {
   getWarehouses,
   createWarehouse,
@@ -77,6 +78,8 @@ router.get('/print-options', getPrintOptions);
 router.get('/print-templates', getPrintTemplates);
 // Media Services order form: photography, videography, media packages, extras and add-ons (with durations).
 router.get('/media-offerings', getMediaOfferings);
+// Procurement expenses between two dates, with a total per category (?from=YYYY-MM-DD&to=YYYY-MM-DD; default = this year to today).
+router.get('/procurement/summary', staffOnly, getProcurementSummary);
 router.post('/items', staffOnly, guardItemType, createServiceItem);
 router.patch('/items/:id', staffOnly, guardItemType, updateServiceItem);
 router.delete('/items/:id', staffOnly, guardItemType, deleteServiceItem);

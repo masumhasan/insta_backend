@@ -3,6 +3,7 @@ import { AppError } from '../../utils/apiError';
 import { NotificationService } from '../notification/notification.service';
 import { isOrderVisibleToUser } from './order.service';
 import { canRescheduleFor } from './order.dates';
+import { getReschedulePolicy, rescheduleClosed, rescheduleClosedMessage } from './order.reschedulePolicy';
 
 const mdy = (iso: string) => {
   const [y, m, d] = iso.split('-');
@@ -35,6 +36,8 @@ export async function rescheduleOrder(id: string, body: { dueDate?: string; reas
   if (!canRescheduleFor(order, user)) {
     throw new AppError(`This order is "${order.status}", so it can no longer be rescheduled. Contact the sign company.`, 409);
   }
+  const policy = await getReschedulePolicy();
+  if (rescheduleClosed(String(order.dueDate || ''), policy)) throw new AppError(rescheduleClosedMessage(policy), 409);
   if (order.dueDate === dueDate) throw new AppError('That is already the due date.', 400);
 
   const previous = asLabel(String(order.dueDate || ''));

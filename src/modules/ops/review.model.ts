@@ -1,13 +1,13 @@
 import mongoose, { Document, Schema, Types } from 'mongoose';
 
-export const REVIEWER_TYPES = ['agent', 'sign_company'] as const;
+export const REVIEWER_TYPES = ['agent', 'sign_company', 'office'] as const;
 
 /** A testimonial shown in the landing page reviews strip, managed by staff. */
 export interface IReviewDocument extends Document {
   reviewerName: string;
   reviewerTitle?: string;
-  /** Agent reviews show a round photo; Sign Company reviews show the full logo. */
-  reviewerType: 'agent' | 'sign_company';
+  /** Agent reviews show a round photo; Sign Company and Office reviews show the full logo. */
+  reviewerType: 'agent' | 'sign_company' | 'office';
   city?: string;
   state?: string;
   /** Set when an Agent submitted the review from their own portal (needs approval before it is published). */

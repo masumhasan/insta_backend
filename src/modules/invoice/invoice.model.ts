@@ -10,6 +10,18 @@ export interface IInvoiceRefund {
   createdAt: string;
 }
 
+/** A payment staff recorded against an invoice (ACH / Check / Cash / Other; cards go through Stripe). */
+export interface IInvoicePayment {
+  id: string;
+  amount: number;
+  method: string;
+  reference: string;
+  /** Date the money was received (YYYY-MM-DD). */
+  date: string;
+  recordedBy: string;
+  recordedAt: string;
+}
+
 export interface IInvoiceLineItem {
   label: string;
   quantity: number;
@@ -37,6 +49,7 @@ export interface IClientInvoiceDocument extends Document {
   notes: string;
   lineItems: IInvoiceLineItem[];
   refunds: IInvoiceRefund[];
+  payments: IInvoicePayment[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -82,6 +95,18 @@ const clientInvoiceSchema = new Schema<IClientInvoiceDocument>(
         amount: { type: Number, required: true },
         reason: { type: String, default: '' },
         createdAt: { type: String, required: true },
+      },
+    ],
+    payments: [
+      {
+        _id: false,
+        id: { type: String, required: true },
+        amount: { type: Number, required: true },
+        method: { type: String, default: '' },
+        reference: { type: String, default: '' },
+        date: { type: String, default: '' },
+        recordedBy: { type: String, default: '' },
+        recordedAt: { type: String, default: '' },
       },
     ],
   },

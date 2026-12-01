@@ -1,6 +1,6 @@
 // Run: npx ts-node src/scripts/testPricing.ts   (offline, no database)
 import assert from 'node:assert/strict';
-import { computeTotals, DEFAULT_PRICING } from '../modules/order/order.pricing';
+import { computeTotals, DEFAULT_PRICING, withExtraCharge } from '../modules/order/order.pricing';
 import { customPrintPrice, itemFeeOf, normalizeSize, setupTotal } from '../modules/order/order.postMath';
 import { computeSlots, toMinutes } from '../modules/ops/ops.availability';
 import { bestDiscount } from '../modules/order/order.discounts';
@@ -37,7 +37,7 @@ assert.deepEqual(setupTotal(40, []), { itemsFee: 0, total: 40 });
 assert.equal(setupTotal(45, [-3, 2.25]).itemsFee, 2.25);
 // Item fee: sign-company rental = Rental Price + Install Price; an agent's own item = Unit Price + Install Price.
 assert.equal(itemFeeOf({ ownerType: 'Sign company', rentalPrice: '$10.00', unitPrice: '$55.00', installPrice: '' }), 10);
-assert.equal(itemFeeOf({ ownerType: 'Agent', assignedAgentId: 'x', rentalPrice: '$10.00', unitPrice: '$60.00', installPrice: '5' }), 65);
+assert.equal(itemFeeOf({ ownerType: 'Agent', assignedAgentId: 'x', rentalPrice: '$10.00', unitPrice: '$60.00', installPrice: '5' }), 5);
 assert.equal(itemFeeOf({ ownerType: 'Sign company', rentalPrice: 'n/a' }), 0);
 // Two posts at one address are two install fees.
 const twoPosts = [setupTotal(45, [10]), setupTotal(40, [10, 5])].reduce((s, x) => s + x.total, 0);
@@ -91,3 +91,9 @@ assert.deepEqual(install.map((l) => [l.name, l.payout]), [['Sign Install', 20], 
 const noRate = payoutLines({ orderNumber: '9002', type: 'Removal', specifications: {} }, rates);
 assert.deepEqual(noRate.map((l) => [l.name, l.payout]), [['Removal', 0]]); // still listed so staff can fill it in
 console.log('pricing tests passed');
+
+// Extra charge: flat, added to the total. On a paid order the collected amount is kept and only the extra is outstanding.
+assert.deepEqual(withExtraCharge({ totalAmount: 111.25, paymentStatus: 'Paid' }, 20), { totalAmount: 131.25, amountSettled: 111.25, paymentStatus: 'Unpaid' });
+assert.deepEqual(withExtraCharge({ totalAmount: 111.25, paymentStatus: 'Unpaid' }, 20.5), { totalAmount: 131.75, amountSettled: 0, paymentStatus: 'Unpaid' });
+assert.equal(withExtraCharge({ totalAmount: 100, paymentStatus: 'Unpaid', amountSettled: 40 }, 10).amountSettled, 40);
+console.log('extra charge OK');

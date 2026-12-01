@@ -32,12 +32,40 @@ export function riderSlotsFor(mountType: unknown): RiderSlotKey[] {
 
 export const isRider = (itemType: unknown) => /^rider$/i.test(String(itemType ?? '').trim());
 
+/** Slots staff can tick on a rider (`riderSlots`): Top Rider 1/2 and Bottom Rider 1/2. */
+export const RIDER_SLOT_KEYS: RiderSlotKey[] = ['top1', 'top2', 'bottom', 'bottom2'];
+const RIDER_SLOT_LABELS: Record<string, RiderSlotKey> = {
+  'top rider 1': 'top1', 'top rider 2': 'top2', 'bottom rider 1': 'bottom', 'bottom rider 2': 'bottom2',
+};
+
+/** Cleans a client `riderSlots` value (array or "a|b" text, keys or labels) into an ordered list of slot keys. */
+export function cleanRiderSlots(raw: unknown): RiderSlotKey[] {
+  const list = Array.isArray(raw) ? raw : String(raw ?? '').split(/[|,]/);
+  const keys = list.map((v) => {
+    const s = String(v ?? '').trim().toLowerCase();
+    return RIDER_SLOT_KEYS.find((k) => k.toLowerCase() === s) ?? RIDER_SLOT_LABELS[s];
+  });
+  if (list.some((v, i) => String(v ?? '').trim() && !keys[i])) {
+    throw new AppError('Rider slots must be Top Rider 1, Top Rider 2, Bottom Rider 1 or Bottom Rider 2.', 400);
+  }
+  return RIDER_SLOT_KEYS.filter((k) => keys.includes(k));
+}
+
+/** Slots one rider may fill: the ones staff ticked on the item, else the Mount Type default. */
+export function riderSlotsOf(item: { mountType?: unknown; riderSlots?: unknown } | null | undefined): RiderSlotKey[] {
+  const own = Array.isArray(item?.riderSlots) ? RIDER_SLOT_KEYS.filter((k) => (item!.riderSlots as unknown[]).includes(k)) : [];
+  return own.length ? own : riderSlotsFor(item?.mountType);
+}
+
 /**
  * For riders, `mountType` must be one of RIDER_MOUNT_TYPES (or '' to clear it); other item types keep free text
  * (e.g. a post's "Top Mount"). An older rider's unchanged free-text value (`current`) is let through so other
- * edits still save. Returns the payload with the cleaned value.
+ * edits still save. `riderSlots` is cleaned for riders and dropped for other item types. Returns the cleaned payload.
  */
 export function cleanRiderMount<T extends Record<string, any>>(payload: T, itemType: unknown, current = ''): T {
+  if (payload?.riderSlots !== undefined) {
+    payload = { ...payload, riderSlots: isRider(itemType) ? cleanRiderSlots(payload.riderSlots) : undefined };
+  }
   if (!isRider(itemType) || payload?.mountType === undefined) return payload;
   const raw = String(payload.mountType ?? '').trim();
   if (!raw) return { ...payload, mountType: '' };

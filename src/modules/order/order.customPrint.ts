@@ -21,6 +21,8 @@ export type CustomDesign = {
   optionName: string;
   notes: string;
   imageUrl: string;
+  /** The uploaded PDF (Custom tab); `imageUrl` is then its page-1 preview. */
+  fileUrl: string;
   publicId: string;
 };
 
@@ -82,6 +84,7 @@ export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog
     optionName: option?.name || '',
     notes: text(d.notes, 500),
     imageUrl: image,
+    fileUrl: d.fileUrl ? cloudinaryUrl(d.fileUrl, `${label} file`) : '',
     publicId: text(d.publicId, 200),
   };
   const noun = rider ? 'rider' : 'panel';

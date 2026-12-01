@@ -40,6 +40,8 @@ export interface IInventoryDocument extends Document {
   compatiblePostTypes?: string[];
   /** Rider thickness. */
   ply?: string;
+  /** Sign post only: which Sign Visualizer layout this post type uses (see POST_LAYOUTS). */
+  visualizerLayout?: string;
   ownerLinkChecked?: boolean;
   units?: IInventoryUnit[];
   office?: string;
@@ -73,6 +75,8 @@ export interface IInventoryDocument extends Document {
   material?: string;
   postHeight?: string;
   mountType?: string;
+  /** Rider only: visualizer slots (top1, top2, bottom, bottom2) it may fill. Empty = derive from `mountType`. */
+  riderSlots?: string[];
   lockboxType?: string;
   comboCode?: string;
   shackleCode?: string;
@@ -128,6 +132,7 @@ const inventorySchema = new Schema<IInventoryDocument>(
     material: { type: String, default: '' },
     postHeight: { type: String, default: '' },
     mountType: { type: String, default: '' },
+    riderSlots: { type: [String], default: [] },
     lockboxType: { type: String, default: '' },
     comboCode: { type: String, default: '' },
     shackleCode: { type: String, default: '' },
@@ -146,6 +151,7 @@ const inventorySchema = new Schema<IInventoryDocument>(
     postType: { type: String, default: '' },
     compatiblePostTypes: { type: [String], default: [] },
     ply: { type: String, enum: ['', 'Single Ply', 'Double Ply'], default: '' },
+    visualizerLayout: { type: String, default: '' },
     ownerLinkChecked: { type: Boolean, default: false },
     units: [
       {

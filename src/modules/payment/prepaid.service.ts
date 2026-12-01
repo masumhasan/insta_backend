@@ -33,6 +33,25 @@ export async function billingOptions(accountId: string): Promise<BillingOptions>
   };
 }
 
+export const OFFICE_ROLES = ['Team Lead', 'Office Manager'];
+
+/** Who pays an agent's orders: the agent's own `payer` choice, else the office default. */
+export const officePaysFor = (agent: any, office: any) => (agent?.payer || (office?.officePays ? 'office' : 'agent')) === 'office';
+
+/**
+ * The balance an order is paid from. An agent moved into an office by staff (`officeId`) draws from the office's
+ * balance when the office pays for that agent (see officePaysFor), and then only from it. Otherwise the customer's own
+ * balance. `accountId` is the account to deduct from; `viaOffice` tells the checkout it is the office's money.
+ */
+export async function prepaidSource(accountId: string): Promise<BillingOptions & { viaOffice: boolean }> {
+  const own = await billingOptions(accountId);
+  if (!own.accountId) return { ...own, viaOffice: false };
+  const u: any = await User.findById(own.accountId).select('role officeId payer').lean();
+  if (u?.role !== 'Agent' || !OBJECT_ID.test(String(u.officeId || ''))) return { ...own, viaOffice: false };
+  const office: any = await User.findOne({ _id: u.officeId, role: { $in: OFFICE_ROLES }, status: 'active' }).select('_id officePays').lean();
+  return office && officePaysFor(u, office) ? { ...(await billingOptions(String(office._id))), viaOffice: true } : { ...own, viaOffice: false };
+}
+
 const record = (userId: string, type: string, amountCents: number, balanceAfterCents: number, extra: { orderNumber?: string; note?: string; by?: string } = {}) =>
   PrepaidEntry.create({ userId, type, amountCents, balanceAfterCents, ...extra });
 

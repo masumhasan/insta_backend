@@ -64,7 +64,7 @@ export class OpsService {
     return { ...doc.toObject(), id: doc._id.toString() };
   }
 
-  static async addTaskNote(id: string, payload: { text: string; author?: string }) {
+  static async addTaskNote(id: string, payload: { text: string; author?: string; mentions?: unknown }) {
     const task = await MediaTask.findById(id);
     if (!task) throw new AppError('Media task not found.', 404);
     const text = String(payload.text || '').trim();
@@ -79,7 +79,7 @@ export class OpsService {
     task.notes.unshift(entry as any);
     await task.save();
 
-    await NotificationService.notifyMentions(text, entry.author, task.orderNumber || id);
+    await NotificationService.notifyMentions(text, entry.author, task.orderNumber || id, payload.mentions);
     return entry;
   }
 

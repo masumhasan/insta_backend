@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate } from '../../middlewares/auth.middleware';
+import { authenticate, AuthRequest } from '../../middlewares/auth.middleware';
 import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 import {
   getInventory,
@@ -37,8 +37,8 @@ router.get('/:id/qr', getInventoryQr);
 router.get('/:id/qr-svg', getInventoryQrSvg);
 router.get('/:id/label-pdf', getInventoryLabelPdf);
 router.patch('/:id', stockWriters, updateInventoryItem);
-// Only the platform Admin can delete an item for good; the Sign Company (and warehouse) mark it Inactive instead.
-router.delete('/:id', authorizeRoles('Admin'), deleteInventoryItem);
+// Only the platform Admin (also while acting as a Sign Company) can delete an item for good; the Sign Company and warehouse mark it Inactive instead.
+router.delete('/:id', (req: AuthRequest, res, next) => (req.impersonatedBy ? next() : authorizeRoles('Admin')(req, res, next)), deleteInventoryItem);
 router.patch('/:id/adjust', stockWriters, adjustStock);
 router.post('/:id/units', stockWriters, generateInventoryUnits);
 router.patch('/:id/units/:unit', fieldTeam, updateInventoryUnit);

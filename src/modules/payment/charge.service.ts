@@ -36,7 +36,8 @@ const payerIdFor = (order: any, currentUser: any): string => {
 
 const orderAmountCents = (order: any): number => {
   const total = Number(order.totalAmount) || Number(String(order.price || '').replace(/[^0-9.-]/g, '')) || 0;
-  return Math.round(total * 100);
+  // An extra charge on an already-paid order leaves the collected part in amountSettled; only the rest is charged.
+  return Math.round(Math.max(0, total - (Number(order.amountSettled) || 0)) * 100);
 };
 
 type CardLabel = { brand: string; last4: string };
@@ -167,9 +168,15 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
     const fresh = await findOrder(String(order._id));
     fresh.paymentStatus = 'Paid'; // the Order pre-save hook releases an On Hold order into the queue
     fresh.paymentMethod = 'credit_card';
-    fresh.payment = { ...(fresh.payment || {}), attempts: attempt, intentId: intent.id, paidAt: new Date(), card, lastError: undefined, lockedAt: null };
+    fresh.amountSettled = 0;
+    // The key is spent: a later charge (an extra added to this paid order) needs its own idempotency key.
+    fresh.payment = { ...(fresh.payment || {}), attempts: attempt + 1, intentId: intent.id, paidAt: new Date(), card, lastError: undefined, lockedAt: null };
     fresh.markModified('payment');
     await fresh.save();
+    if (Number(locked.amountSettled) > 0) {
+      // The extra was charged on top of an earlier payment: keep both on the invoice.
+      await ClientInvoice.updateOne({ orderId: fresh.orderNumber }, { $push: { payments: { id: `pay-${Date.now()}`, amount: amount / 100, method: 'Card', reference: intent.id, date: new Date().toISOString().split('T')[0], recordedBy: by, recordedAt: new Date().toISOString() } } }).catch(() => undefined);
+    }
     await syncInvoice(fresh.orderNumber, {
       payment: 'Paid',
       paymentMethod: 'credit_card',

@@ -17,6 +17,8 @@ export interface IPackageDocument extends Document {
   features: { id: string; name: string }[];
   /** Onsite minutes for the Media Services schedule; 0 = sum of the featured services' durations. */
   durationMinutes?: number;
+  /** Optional position on the order forms (lower first); unset packages follow in their default order. */
+  displayOrder?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +42,7 @@ const packageSchema = new Schema<IPackageDocument>(
     ],
     price: { type: Number, required: true, default: 0 },
     durationMinutes: { type: Number, default: 0, min: 0 },
+    displayOrder: { type: Number, default: null, min: 0 },
     imageUrl: { type: String, default: '' },
     publicId: { type: String, default: '' },
     description: { type: String, default: '' },

@@ -106,3 +106,16 @@ export async function priceCustomerOrder(
   );
   return auto ? { ...totals, autoDiscount: auto } : totals;
 }
+
+/**
+ * A staff-added extra charge is flat (no card fee or tax added on top). On a paid order the money already collected is
+ * remembered in `amountSettled` and the order goes back to Unpaid, so only the extra can be charged or recorded.
+ */
+export function withExtraCharge(o: { totalAmount: number; paymentStatus?: string; amountSettled?: number }, amount: number) {
+  const paid = o.paymentStatus === 'Paid';
+  return {
+    totalAmount: money(o.totalAmount + amount),
+    amountSettled: paid ? money(o.totalAmount) : Number(o.amountSettled) || 0,
+    paymentStatus: paid ? 'Unpaid' : o.paymentStatus,
+  };
+}

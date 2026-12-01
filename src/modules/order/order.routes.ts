@@ -23,6 +23,7 @@ import { uploadImage } from '../../middlewares/upload.middleware';
 import { authenticate } from '../../middlewares/auth.middleware';
 import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 import { getOrderNotes, addOrderNote } from './order.notes';
+import { addExtraCharge } from './order.extraCharge';
 import { markProductionComplete, respondDesignApproval, uploadDesignProof } from './order.designApproval.controller';
 
 const router = Router();
@@ -45,6 +46,8 @@ router.patch('/:id/production-complete', authorizeRoles(...STAFF_ROLES), markPro
 // Internal notes with @mentions (staff only; see order.notes.ts).
 router.get('/:id/notes', authorizeRoles(...STAFF_ROLES), getOrderNotes);
 router.post('/:id/notes', authorizeRoles(...STAFF_ROLES), addOrderNote);
+// Flat extra charge before the order goes into the field (staff only; see order.extraCharge.ts).
+router.post('/:id/extra-charges', authorizeRoles(...STAFF_ROLES), addExtraCharge);
 router.patch(
   '/:id/assign',
   authorizeRoles('Admin', 'Sign company', 'Warehouse manager', 'Office Manager'),

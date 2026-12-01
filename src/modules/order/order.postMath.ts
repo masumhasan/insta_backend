@@ -6,10 +6,10 @@ export const moneyOf = (v: unknown) => {
 };
 export const round2 = (n: number) => Number(n.toFixed(2));
 
-/** Same rule as the order forms: sign-company rentals cost their Rental Price, own items their Unit Price, plus Install Price. */
+/** Same rule as the order forms: sign-company rentals cost their Rental Price, plus Install Price. Unit Price is internal procurement cost and is never charged. */
 export function itemFeeOf(item: any): number {
   const rental = (item?.ownerType || 'Sign company') === 'Sign company' && !item?.assignedAgentId;
-  return round2((rental ? moneyOf(item?.rentalPrice) : moneyOf(item?.unitPrice)) + moneyOf(item?.installPrice));
+  return round2((rental ? moneyOf(item?.rentalPrice) : 0) + moneyOf(item?.installPrice));
 }
 
 /** One post setup = the post's install fee + the fee of every item mounted on it. */

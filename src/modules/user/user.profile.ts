@@ -18,6 +18,31 @@ export async function applyStaffProfileFields(user: any, payload: any) {
     }
   }
 
+  // Move an agent into an office (officeId = the office account id) or out to Independent (''). The payer choice
+  // starts again from the office default. Unpaid orders stay with the agent: they were billed to them already.
+  if (payload.officeId !== undefined) {
+    const id = String(payload.officeId || '').trim();
+    if (id) {
+      const office: any = OBJECT_ID.test(id) ? await User.findOne({ _id: id, role: { $in: ['Team Lead', 'Office Manager'] } }).select('name office').lean() : null;
+      if (!office) throw new AppError('Office not found.', 400);
+      if (user.role !== 'Agent') throw new AppError('Only agents can be moved into an office.', 400);
+      user.office = office.office || office.name;
+    } else {
+      user.office = '';
+    }
+    user.officeId = id;
+    user.payer = '';
+  }
+  if (payload.payer !== undefined) {
+    if (!['office', 'agent', ''].includes(payload.payer)) throw new AppError('Payer must be office or agent.', 400);
+    if (user.role !== 'Agent') throw new AppError('Only agents have a payer.', 400);
+    user.payer = payload.payer;
+  }
+  if (payload.officePays !== undefined) {
+    if (!['Team Lead', 'Office Manager'].includes(user.role)) throw new AppError('Only an office can pay for its agents.', 400);
+    user.officePays = payload.officePays === true || payload.officePays === 'true';
+  }
+
   if (payload.brokerageId !== undefined) {
     const id = String(payload.brokerageId || '').trim();
     if (!id) {

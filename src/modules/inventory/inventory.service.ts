@@ -19,7 +19,7 @@ export { UNIT_STATUSES };
 const META_FIELDS = [
   'serialNo', 'shelveNo', 'unitPrice', 'rentalPrice', 'removalPrice', 'installPrice', 'shipment', 'replacementCost',
   'enableReplacementBilling', 'hardwareCosts', 'color', 'material',
-  'postHeight', 'mountType', 'lockboxType', 'comboCode', 'shackleCode',
+  'postHeight', 'mountType', 'riderSlots', 'lockboxType', 'comboCode', 'shackleCode',
   'riderHeading', 'grommetPlacement', 'additionalSpecs', 'notes',
   'allowCustomization', 'lastUpdated', 'status', 'assignedAgent', 'assignedAgentId',
 ] as const;
@@ -141,6 +141,7 @@ const formatInventoryItem = async (item: any, idx = 0) => {
     postType: postTypesOf(item)[0] || '',
     compatiblePostTypes: postTypesOf(item),
     ply: item.ply || '',
+    visualizerLayout: item.visualizerLayout || '',
     renewalCharge: Number(item.renewalCharge) || 0,
     renewalStartDays: Number(item.renewalStartDays) || 0,
     renewalPeriodDays: Number(item.renewalPeriodDays) || 0,
@@ -267,6 +268,7 @@ export class InventoryService {
       postType: postFields.postType || '',
       compatiblePostTypes: postFields.compatiblePostTypes || [],
       ply: postFields.ply || '',
+      visualizerLayout: postFields.visualizerLayout || '',
       renewalCharge: postFields.renewalCharge || 0,
       renewalStartDays: postFields.renewalStartDays || 0,
       renewalPeriodDays: postFields.renewalPeriodDays || 0,

@@ -7,6 +7,7 @@ import { AppError } from '../../utils/apiError';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 import { normaliseItemOptions } from './catalog.addons';
+import { byDisplayOrder, cleanDisplayOrder } from './catalog.order';
 import { assertInstallerRate } from './catalog.installerRates';
 import { assertPrintTemplate } from './catalog.printTemplates';
 
@@ -92,8 +93,10 @@ export class CatalogService {
   }
 
   static async getPackages() {
-    const packages = await Package.find().sort({ createdAt: -1 }).lean();
+    // Order: Display Order (lower first) when set, otherwise newest first.
+    const packages = (await Package.find().sort({ createdAt: -1 }).lean()).sort(byDisplayOrder((p: any) => p.displayOrder));
     return packages.map((p: any) => ({
+      displayOrder: p.displayOrder ?? null,
       id: p._id.toString(),
       title: p.title,
       price: p.price,
@@ -115,6 +118,7 @@ export class CatalogService {
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields(payload);
     const data = { ...payload };
     delete data.image;
+    if ('displayOrder' in data) data.displayOrder = cleanDisplayOrder(data.displayOrder);
     // Older portal builds send "everyone"; the stored value is "all".
     if (data.visibility === 'everyone') data.visibility = 'all';
     if (hasImageUpdate) {
@@ -138,6 +142,7 @@ export class CatalogService {
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields(payload);
     const data = { ...payload };
     delete data.image;
+    if ('displayOrder' in data) data.displayOrder = cleanDisplayOrder(data.displayOrder);
     if (data.visibility === 'everyone') data.visibility = 'all';
     if (hasImageUpdate) {
       data.imageUrl = imageUrl;
@@ -290,8 +295,11 @@ export class CatalogService {
 
   // Service Items (Services, Sign Types, Sizes, Delivery Methods, Installer Charges, Trip Charges)
   static async getServiceItems(type: string) {
-    const items = await ServiceItem.find({ type }).sort({ createdAt: -1 }).lean();
+    const found = await ServiceItem.find({ type }).sort({ createdAt: -1 }).lean();
+    // Services follow their Display Order (lower first) when set, otherwise newest first.
+    const items = type === 'settings_service' ? found.sort(byDisplayOrder((i: any) => i.options?.displayOrder)) : found;
     return items.map((i: any) => ({
+      createdAt: i.createdAt,
       id: i._id.toString(),
       type: i.type,
       name: i.name,

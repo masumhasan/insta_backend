@@ -53,6 +53,18 @@ export function postTypeClause(types: string[]) {
   };
 }
 
+/** Sign Visualizer layouts a Sign post can be tied to (the portals draw one outline per layout). */
+export const POST_LAYOUTS = ['Hanging Post', 'Slider Post', 'Metal Frame', 'Commercial', 'Providence Post'] as const;
+
+/** Normalises the Sign Visualizer layout; '' clears it, anything unknown is a 400. */
+export function cleanLayout(v: unknown): string {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  const hit = POST_LAYOUTS.find((l) => l.toLowerCase() === s.toLowerCase());
+  if (!hit) throw new AppError(`Sign Visualizer layout must be one of: ${POST_LAYOUTS.join(', ')}.`, 400);
+  return hit;
+}
+
 /** Normalises the rider ply value; anything else is a 400. */
 export function cleanPly(v: unknown): string {
   const s = String(v ?? '').trim();
@@ -74,6 +86,7 @@ export function applyPostFields(target: any, payload: any, itemType: string, isC
     target.postType = types[0] || '';
   }
   if (payload?.ply !== undefined) target.ply = cleanPly(payload.ply);
+  if (payload?.visualizerLayout !== undefined) target.visualizerLayout = /^sign post$/i.test(itemType || '') ? cleanLayout(payload.visualizerLayout) : '';
   const enforce = isCreate || types !== undefined || payload?.itemType !== undefined;
   if (enforce && NEEDS_POST_TYPE.test(itemType || '') && !postTypesOf(target).length) {
     throw new AppError('Select at least one Post Type for Main panel / Sign items.', 400);

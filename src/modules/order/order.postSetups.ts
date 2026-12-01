@@ -1,7 +1,7 @@
 import { Inventory } from '../inventory/inventory.model';
 import { ownerScopeFilter } from '../inventory/inventory.service';
 import { fitsPost } from '../inventory/inventory.postTypes';
-import { riderSlotsFor } from '../inventory/inventory.riderMount';
+import { riderSlotsOf } from '../inventory/inventory.riderMount';
 import { ServiceItem } from '../catalog/service.model';
 import { findOrderableAddOns } from '../catalog/catalog.addons';
 import { loadPrintTemplatesById } from '../catalog/catalog.printTemplates';
@@ -88,8 +88,15 @@ export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setu
       const it = items.get(id);
       if (!it || !SLOT_TYPE[k].test(String(it.itemType || ''))) throw new AppError(`Post ${n}: the ${SLOT_NAMES[k].toLowerCase()} is not available.`, 400);
       if (!fitsPost(it, post.product)) throw new AppError(`Post ${n}: "${it.product}" does not fit on ${post.product}.`, 400);
-      if (k !== 'main' && !riderSlotsFor(it.mountType).includes(k)) throw new AppError(`Post ${n}: "${it.product}" (${it.mountType}) cannot be mounted as the ${SLOT_NAMES[k].toLowerCase()}.`, 400);
+      if (k !== 'main' && !riderSlotsOf(it).includes(k)) throw new AppError(`Post ${n}: "${it.product}" cannot be mounted as the ${SLOT_NAMES[k].toLowerCase()}.`, 400);
       slots[k] = slotOf(it);
+    }
+    // Bottom Rider 2 hangs from Bottom Rider 1's bottom grommets: needs a Bottom Rider 1 that is not top-grommets-only.
+    if (slots.bottom2) {
+      const above = items.get(idOf(s?.slots?.bottom));
+      if (!slots.bottom || /^(top grommets only|no grommets)$/i.test(String(above?.mountType || '').trim())) {
+        throw new AppError(`Post ${n}: Bottom Rider 2 needs a Top/Bottom Grommets rider as Bottom Rider 1.`, 400);
+      }
     }
     const t = setupTotal(installFee, Object.values(slots).map((x) => x!.price));
     return {

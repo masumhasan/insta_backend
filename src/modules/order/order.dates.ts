@@ -1,4 +1,5 @@
 import { assignedStatusFor, pendingStatusFor } from './order.workflow';
+import { rescheduleClosed, type ReschedulePolicy } from './order.reschedulePolicy';
 
 /**
  * Status timestamps on an order and everything derived from them (completed date, days in field, reschedule window).
@@ -101,5 +102,8 @@ export const canCustomerReschedule = (o: any): boolean =>
 
 const REQUESTER_ROLES = ['Agent', 'Assistant', 'Team Lead'];
 /** Whether this user sees the "Reschedule" option on this order (rush orders stay with the sign company). */
-export const canRescheduleFor = (o: any, user?: { role?: string }): boolean =>
-  REQUESTER_ROLES.includes(String(user?.role || '')) && canCustomerReschedule(o) && !/^rush$/i.test(String(o.dueDate || ''));
+export const canRescheduleFor = (o: any, user?: { role?: string }, policy?: ReschedulePolicy): boolean =>
+  REQUESTER_ROLES.includes(String(user?.role || '')) &&
+  canCustomerReschedule(o) &&
+  !/^rush$/i.test(String(o.dueDate || '')) &&
+  !(policy && rescheduleClosed(String(o.dueDate || ''), policy));

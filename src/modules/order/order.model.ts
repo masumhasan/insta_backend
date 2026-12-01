@@ -90,9 +90,13 @@ export interface IOrderDocument extends Document {
     reason: string;
     createdAt: string;
   }[];
+  /** Staff-added extra charges (order.extraCharge.ts). Already included in totalAmount. */
+  extraCharges?: { id: string; label: string; amount: number; addedBy: string; addedById: string; addedAt: Date }[];
+  /** Part of totalAmount already collected before an extra charge was added; a card charge only asks for the rest. */
+  amountSettled?: number;
   events?: { type: string; at: Date }[];
   designApproval?: IDesignApproval;
-  /** Stripe card charges. `attempts` only grows after a decline, so a retried attempt reuses its idempotency key. */
+  /** Stripe card charges. `attempts` grows after a decline or a successful charge, so a retried attempt reuses its idempotency key. */
   payment?: {
     /** Customer who placed and pays for the order (e.g. a Team Lead ordering for an agent). */
     payerId?: string;
@@ -177,6 +181,8 @@ const orderSchema = new Schema<IOrderDocument>(
         createdAt: { type: String },
       },
     ],
+    extraCharges: { type: [Schema.Types.Mixed], default: [] },
+    amountSettled: { type: Number, default: 0 },
     events: [
       {
         type: { type: String },

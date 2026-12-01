@@ -12,6 +12,7 @@ import { assertFieldStatusChange, assignedStatusFor, isFieldUser, nextStatuses, 
 import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignApproval, notifyDesignRequested } from './order.designApproval';
 import { Coupon } from '../catalog/coupon.model';
 import { canRescheduleFor, computeDaysInField } from './order.dates';
+import { getReschedulePolicy } from './order.reschedulePolicy';
 import { renewalsForOrder } from './order.renewal';
 import { listOrders } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
@@ -30,6 +31,7 @@ export interface IGetOrdersQuery {
   installerEmail?: string;
   installerName?: string;
   agent?: string;
+  address?: string;
   parentAgentId?: string;
   searchQuery?: string;
   date?: string;
@@ -180,6 +182,8 @@ const formatOrder = (o: any) => ({
   dueDateRequest: o.dueDateRequest || { status: 'none' },
   specifications: o.specifications || {},
   refunds: Array.isArray(o.refunds) ? o.refunds : [],
+  extraCharges: Array.isArray(o.extraCharges) ? o.extraCharges : [],
+  amountSettled: Number(o.amountSettled) || 0,
   designApproval: formatDesignApproval(o.designApproval),
   createdAt: o.createdAt ? new Date(o.createdAt).toISOString() : undefined,
 });
@@ -280,6 +284,10 @@ export class OrderService {
       filter.agent = { $regex: escapeRegex(query.agent.trim()), $options: 'i' };
     }
 
+    if (query.address && String(query.address).trim()) {
+      filter.address = { $regex: escapeRegex(String(query.address).trim()), $options: 'i' };
+    }
+
     const scopeClause = await buildScopeClause(currentUser);
     if (scopeClause) andClauses.push(scopeClause);
 
@@ -315,10 +323,11 @@ export class OrderService {
     }
 
     // Sorting and the startDate/endDate range (on the order, due or completed date) live in order.query.ts.
+    const reschedulePolicy = await getReschedulePolicy();
     const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit);
 
     return {
-      orders: orders.map((o: any) => ({ ...formatOrder(o), nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser) })),
+      orders: orders.map((o: any) => ({ ...formatOrder(o), nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) })),
       meta: {
         page,
         limit,
@@ -340,7 +349,7 @@ export class OrderService {
     return {
       ...formatOrder(order),
       nextStatuses: nextStatuses(order, currentUser),
-      canReschedule: canRescheduleFor(order, currentUser),
+      canReschedule: canRescheduleFor(order, currentUser, await getReschedulePolicy()),
       renewals: await renewalsForOrder(order),
     };
   }
@@ -601,7 +610,7 @@ export class OrderService {
         referenceId: order.orderNumber,
       });
     }
-    return { ...formatOrder(order.toObject()), nextStatuses: nextStatuses(order, currentUser), canReschedule: canRescheduleFor(order, currentUser) };
+    return { ...formatOrder(order.toObject()), nextStatuses: nextStatuses(order, currentUser), canReschedule: canRescheduleFor(order, currentUser, await getReschedulePolicy()) };
   }
 
   static async assignInstaller(

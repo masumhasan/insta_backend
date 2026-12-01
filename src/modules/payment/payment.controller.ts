@@ -5,7 +5,8 @@ import { config } from '../../config/env';
 import { getStripe, isStripeConfigured } from './stripe.client';
 import { createSetupIntent, getCustomerId, listCards, removeCard, resolveCardOwner, setDefaultCard } from './card.service';
 import { cardsForOrder, chargeOrder } from './charge.service';
-import { billingAccountId, billingOptions, prepaidHistory, topUpPrepaid, updateBillingAccount } from './prepaid.service';
+import { isStaff } from '../../middlewares/roleGuard.middleware';
+import { billingAccountId, billingOptions, prepaidHistory, prepaidSource, topUpPrepaid, updateBillingAccount } from './prepaid.service';
 
 const user = (req: Request) => (req as any).user;
 
@@ -58,7 +59,12 @@ export const postChargeOrder = asyncHandler(async (req: Request, res: Response) 
 /** What the checkout may offer: Prepaid (with balance) and Invoice Later. Staff pass ?userId= for the customer they order for. */
 export const getBilling = asyncHandler(async (req: Request, res: Response) => {
   const accountId = await billingAccountId(user(req), req.query.userId);
-  return ApiResponse.success(res, 200, 'Billing options retrieved', await billingOptions(accountId));
+  // Prepaid shows the balance the order would really use: the customer's own, else their office's.
+  const { prepaidEnabled, prepaidBalance, viaOffice, accountName } = await prepaidSource(accountId);
+  const own = await billingOptions(accountId);
+  // The office's balance is never shown to the agent: they only learn the order is paid under the office prepaid account.
+  const hideBalance = viaOffice && !isStaff(user(req));
+  return ApiResponse.success(res, 200, 'Billing options retrieved', { ...own, prepaidEnabled, prepaidBalance: hideBalance ? 0 : prepaidBalance, balanceHidden: hideBalance, prepaidFrom: viaOffice ? accountName : '' });
 });
 
 export const getAccount = asyncHandler(async (req: Request, res: Response) => {

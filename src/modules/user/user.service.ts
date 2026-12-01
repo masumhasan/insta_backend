@@ -14,6 +14,7 @@ export interface IGetUsersQuery {
   searchQuery?: string;
   status?: string;
   parentAgentId?: string;
+  officeId?: string;
   page?: string | number;
   limit?: string | number;
 }
@@ -38,6 +39,8 @@ export class UserService {
     if (query.parentAgentId) {
       filter.parentAgentId = query.parentAgentId;
     }
+    // The agents moved into one office (office profile).
+    if (query.officeId) filter.officeId = String(query.officeId);
 
     if (query.status === 'pending_approval' || query.status === 'pending') {
       filter.status = { $in: ['pending_approval', 'pending', 'Pending'] };
@@ -75,6 +78,9 @@ export class UserService {
       image: u.imageUrl || u.image || '',
       company: u.company || 'Instapost',
       office: u.office || '',
+      officeId: u.officeId || '',
+      payer: u.payer || '',
+      officePays: !!u.officePays,
       brokerage: u.brokerage || u.crm?.brokerage || '',
       brokerageId: u.brokerageId || '',
       howDidYouHear: u.howDidYouHear || '',
@@ -124,6 +130,7 @@ export class UserService {
     company?: string;
     office?: string;
     brokerage?: string;
+    brokerageId?: string;
     staffRole?: string;
     parentAgentId?: string;
     paymentMethodPreference?: 'credit_card' | 'invoice_later' | '';
@@ -150,6 +157,9 @@ export class UserService {
 
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields(payload);
     if (payload.password && payload.password.length < 8) throw new AppError('Password must be at least 8 characters long.', 400);
+    // A brokerage picked from Settings > Brokerage (validated there) wins over free text.
+    const brokerageLink: any = {};
+    if (payload.brokerageId) await applyStaffProfileFields(brokerageLink, { brokerageId: payload.brokerageId });
     const generated = payload.password ? '' : randomBytes(9).toString('base64url');
     const tempPassword = payload.password || generated;
     const user = await User.create({
@@ -161,7 +171,8 @@ export class UserService {
       address: payload.address || '',
       company: payload.company || 'Instapost',
       office: payload.office || '',
-      brokerage: payload.brokerage || '',
+      brokerage: brokerageLink.brokerage || payload.brokerage || '',
+      brokerageId: brokerageLink.brokerageId || '',
       staffRole: payload.staffRole || '',
       parentAgentId,
       paymentMethodPreference: payload.paymentMethodPreference || '',
@@ -193,7 +204,7 @@ export class UserService {
     if (!self || isStaff(actor)) assertCanManage(actor, user.role, user.parentAgentId, 'edit');
     if (!isStaff(actor)) {
       // Managers and the user themselves cannot change identity, ownership or CRM/approval fields.
-      for (const k of ['role', 'parentAgentId', 'company', 'staffRole', 'teamLeadApplication', 'crm', 'paymentMethodPreference', 'email', 'brokerageId']) delete payload[k];
+      for (const k of ['role', 'parentAgentId', 'company', 'staffRole', 'teamLeadApplication', 'crm', 'paymentMethodPreference', 'email', 'brokerageId', 'officeId', 'payer', 'officePays']) delete payload[k];
       if (self || !['active', 'blocked'].includes(payload.status)) delete payload.status;
     }
     if (payload.role) {
@@ -270,6 +281,9 @@ export class UserService {
       phone: user.phone || '',
       address: user.address || '',
       office: user.office || '',
+      officeId: user.officeId || '',
+      payer: user.payer || '',
+      officePays: !!user.officePays,
       brokerage: user.brokerage || '',
       brokerageId: user.brokerageId || '',
       lastContactDate: user.lastContactDate || '',

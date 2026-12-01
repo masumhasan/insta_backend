@@ -2,12 +2,13 @@ import { ServiceItem } from './service.model';
 import { AppError } from '../../utils/apiError';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { normaliseAnnouncementOptions } from './catalog.announcements';
+import { cleanDisplayOrder } from './catalog.order';
 
 /**
  * Order add-ons and print options.
  * - An add-on is a `service` catalog item (Items & Pricing → Add-On Services) tied to one order form through
- *   `options.orderType`. Older add-ons were `settings_service` items flagged `options.addOn`; they still count as
- *   New Sign Install add-ons, and "Other Services" category rows without a type count as Other Service add-ons.
+ *   `options.orderType`. Only items on the Add-On Services list show on the order forms (the old `settings_service`
+ *   items flagged `options.addOn` no longer do); "Other Services" category rows without a type count as Other Service add-ons.
  * - A print option is an `option` catalog item (Printing → Options), e.g. grommet placement, with
  *   `options.appliesTo` (sign / rider) and `options.active`.
  */
@@ -39,7 +40,6 @@ export function cleanAddOnOrderType(raw: unknown): AddOnOrderType | '' {
 }
 
 const LEGACY: Partial<Record<AddOnOrderType, Record<string, unknown>>> = {
-  sign_installations: { type: 'settings_service', 'options.addOn': true },
   other_services: { type: 'service', category: /^other services$/i, 'options.orderType': { $in: [null, ''] } },
 };
 
@@ -108,6 +108,7 @@ export function normaliseItemOptions(type: string, options: any) {
   if (type === 'service' && out.orderType !== undefined) out.orderType = cleanAddOnOrderType(out.orderType);
   if (type === 'option' && out.appliesTo !== undefined) out.appliesTo = cleanTargets(out.appliesTo);
   if (type === 'settings_service' && out.features !== undefined) out.features = cleanFeatures(out.features);
+  if (type === 'settings_service' && out.displayOrder !== undefined) out.displayOrder = cleanDisplayOrder(out.displayOrder);
   if (out.active !== undefined) out.active = out.active !== false && out.active !== 'false';
   return type === 'announcement' ? normaliseAnnouncementOptions(out) : out;
 }

@@ -20,7 +20,7 @@ export const createClientInvoice = asyncHandler(async (req: Request, res: Respon
 });
 
 export const recordClientPayment = asyncHandler(async (req: Request, res: Response) => {
-  const data = await ClientInvoiceService.recordPayment(String(req.params.id), req.body);
+  const data = await ClientInvoiceService.recordPayment(String(req.params.id), req.body, (req as any).user);
   ApiResponse.success(res, 200, 'Payment recorded successfully', data);
 });
 
