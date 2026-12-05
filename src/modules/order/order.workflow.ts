@@ -1,4 +1,5 @@
 import { AppError } from '../../utils/apiError';
+import { fieldPhotos } from './order.photos';
 
 /**
  * Field workflow for installers and photographers.
@@ -89,7 +90,7 @@ export function assertFieldStatusChange(order: any, payload: { status?: string; 
       403
     );
   }
-  if (NEEDS_PROOF_PHOTO.includes(next) && !(Array.isArray(order.photos) && order.photos.length > 0)) {
+  if (NEEDS_PROOF_PHOTO.includes(next) && fieldPhotos(order).length === 0) {
     throw new AppError(`Upload at least one photo as proof before marking the order ${next}.`, 400);
   }
   const pull: any[] = Array.isArray(order.pullList) ? order.pullList : [];
@@ -101,4 +102,31 @@ export function assertFieldStatusChange(order: any, payload: { status?: string; 
     throw new AppError(`Add a short reason before marking the order ${next}.`, 400);
   }
   return note;
+}
+
+export const WEATHER_DELAY = 'Delayed by Weather';
+// Printing and media orders run their own production / delivery pipelines (no automatic steps), so staff keep moving those by hand.
+const MANUAL_PIPELINES = ['Sign Printing', 'Media Services'];
+const FIELD_DONE = ['Installed', 'Removed', 'Completed'];
+
+/** Status an order returns to when a weather delay is lifted: assigned if it has a technician, otherwise pending. */
+export const resumedStatusFor = (order: any): string =>
+  String(order?.installerName || '').trim() ? assignedStatusFor(order.type) : pendingStatusFor(order.type);
+
+/**
+ * Staff (sign company / admin / office manager) do not set statuses by hand: they move on their own as the order is
+ * scheduled, assigned and fulfilled. The only manual moves left are Delayed by Weather (and back), cancelling, and
+ * completing on the technician's behalf, which needs the same proof photo and verified pull list as in the field.
+ * Returns the note to append to the order (completion only).
+ */
+export function assertStaffStatusChange(order: any, payload: { status?: string; statusNote?: string }): string {
+  const next = String(payload.status || '');
+  if (!next || next === order.status || MANUAL_PIPELINES.includes(order.type)) return '';
+  if (/^cancell?ed$/i.test(next) || next === WEATHER_DELAY) return '';
+  if (order.status === WEATHER_DELAY && next === resumedStatusFor(order)) return '';
+  if (FIELD_DONE.includes(next) && (TABLES[order.type]?.[order.status] ?? []).includes(next)) return assertFieldStatusChange(order, payload);
+  throw new AppError(
+    'Order statuses update automatically. You can only mark an order Delayed by Weather, cancel it, or complete it for the technician once it is scheduled and assigned.',
+    403
+  );
 }

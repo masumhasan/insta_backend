@@ -121,6 +121,7 @@ export class OrderLifecycleService {
     const order = await findOrderOrThrow(id);
     if (currentUser && !(await isOrderVisibleToUser(order, currentUser))) throw new AppError('Access forbidden for this order.', 403);
     const action = payload.action || 'request';
+    if (currentUser?.role === 'Warehouse manager') throw new AppError('The warehouse can view orders but not change them.', 403);
 
     if (action === 'approve' || action === 'reject') {
       if (currentUser?.role && !['Admin', 'Sign company', 'Office Manager'].includes(currentUser.role)) {

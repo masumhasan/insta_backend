@@ -7,6 +7,7 @@ import { AppError } from '../../utils/apiError';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 import { normaliseItemOptions } from './catalog.addons';
+import { shapeAcademyTopics } from './catalog.academy';
 import { byDisplayOrder, cleanDisplayOrder } from './catalog.order';
 import { assertInstallerRate } from './catalog.installerRates';
 import { assertPrintTemplate } from './catalog.printTemplates';
@@ -295,11 +296,11 @@ export class CatalogService {
   }
 
   // Service Items (Services, Sign Types, Sizes, Delivery Methods, Installer Charges, Trip Charges)
-  static async getServiceItems(type: string) {
+  static async getServiceItems(type: string, viewer?: { role?: string }) {
     const found = await ServiceItem.find({ type }).sort({ createdAt: -1 }).lean();
     // Services follow their Display Order (lower first) when set, otherwise newest first.
     const items = type === 'settings_service' ? found.sort(byDisplayOrder((i: any) => i.options?.displayOrder)) : found;
-    return items.map((i: any) => ({
+    const rows = items.map((i: any) => ({
       createdAt: i.createdAt,
       id: i._id.toString(),
       type: i.type,
@@ -316,6 +317,7 @@ export class CatalogService {
       image: i.imageUrl || i.options?.imageUrl || i.options?.image || '',
       options: i.options || {},
     }));
+    return type === 'academy' ? shapeAcademyTopics(rows, viewer?.role === 'Admin') : rows;
   }
 
   // Live announcements for the dashboards: see catalog.announcements.ts (filtered by role and date window).

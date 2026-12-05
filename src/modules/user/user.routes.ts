@@ -9,6 +9,8 @@ import {
   approveUser,
   requestTeamLead,
   addCrmNote,
+  getUserStats,
+  getMyAgents,
 } from './user.controller';
 
 const router = Router();
@@ -17,6 +19,8 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/', getUsers);
+router.get('/my-agents', getMyAgents);
+router.get('/:id/stats', authorizeRoles(...STAFF_ROLES), getUserStats);
 router.post('/', createUser);
 router.patch('/:id', updateUser);
 router.patch('/:id/approve', authorizeRoles(...STAFF_ROLES), approveUser);

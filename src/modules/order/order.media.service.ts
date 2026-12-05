@@ -6,16 +6,9 @@ import { geocodeAddress, mapWithConcurrency } from '../geo/geocode.service';
 import { AppError } from '../../utils/apiError';
 import { assertNoBase64 } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
+import { fieldPhotos, normalizePhotos } from './order.photos';
 
-export function normalizePhotos(photos: any[] = []) {
-  return photos
-    .map((p) =>
-      typeof p === 'string'
-        ? { imageUrl: p, publicId: '' }
-        : { imageUrl: p?.imageUrl || '', publicId: p?.publicId || '' }
-    )
-    .filter((p) => Boolean(p.imageUrl));
-}
+export { normalizePhotos };
 
 export class OrderMediaService {
   static async addPhoto(
@@ -42,10 +35,10 @@ export class OrderMediaService {
     }
 
     if (!order.photos) order.photos = [];
-    order.photos.push({ imageUrl, publicId });
+    order.photos.push({ imageUrl, publicId, source: 'field' });
     await order.save();
 
-    return { id: order.orderNumber, _id: order._id.toString(), photos: normalizePhotos(order.photos) };
+    return { id: order.orderNumber, _id: order._id.toString(), photos: fieldPhotos(order) };
   }
 
   static async removePhoto(id: string, target: { publicId?: string; imageUrl?: string }) {
@@ -68,7 +61,7 @@ export class OrderMediaService {
     ) as any;
 
     await order.save();
-    return { id: order.orderNumber, photos: normalizePhotos(order.photos) };
+    return { id: order.orderNumber, photos: fieldPhotos(order) };
   }
 
   static async getRoutePlan(query: { installer?: string; mode?: string; warehouseId?: string }, currentUser?: any) {

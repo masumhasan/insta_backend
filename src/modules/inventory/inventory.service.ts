@@ -1,4 +1,5 @@
 import { Inventory } from './inventory.model';
+import { linkedAgentIds } from '../user/user.links';
 import { User } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
@@ -13,6 +14,7 @@ import {
   UNIT_STATUSES, assertCodesFree, buildUnits, cleanCustomBarcode, codeLookupFilter, generateItemId, unitNumberOf,
 } from './inventory.codes';
 import { defaultStatusOf, displayStatusOf, stockLevelOf } from './inventory.stock';
+import { SIGN_COMPANY_MARKER, SIGN_COMPANY_NAME, ownerNameLookup } from './inventory.ownerName';
 
 export { UNIT_STATUSES };
 
@@ -49,7 +51,6 @@ const cleanOwnBarcodes = async (raw: unknown[]): Promise<string[]> => {
 
 /** Existing items created before short IDs existed get one on first read. */
 const OFFICE_ROLES = ['Team Lead', 'Office Manager'];
-const SIGN_COMPANY_NAME = /^(instapost|sign\s*company)/i;
 const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const backfillItemIds = async () => {
@@ -94,7 +95,7 @@ const resolveOwner = async (payload: any, fallback?: { ownerType?: string; owner
   const rawType = payload.ownerType ?? payload.assignToType ?? fallback?.ownerType;
   const ownerType = OWNER_TYPES.find((t) => t.toLowerCase() === String(rawType || '').toLowerCase()) || 'Sign company';
   if (ownerType === 'Sign company') {
-    return { ownerType, ownerId: '', ownerName: String(payload.ownerName || payload.assignedAgent || payload.owner || fallback?.owner || 'Instapost LLC').trim() };
+    return { ownerType, ownerId: '', ownerName: SIGN_COMPANY_MARKER };
   }
   const ownerId = String(payload.ownerId ?? payload.assignedAgentId ?? fallback?.ownerId ?? '').trim();
   if (!/^[0-9a-fA-F]{24}$/.test(ownerId)) throw new AppError(`Select the ${ownerType.toLowerCase()} that owns this item.`, 400);
@@ -109,7 +110,7 @@ const resolveOwner = async (payload: any, fallback?: { ownerType?: string; owner
 const OWNER_SCOPED_ROLES = ['Agent', 'Assistant', 'Team Lead', 'Office Manager'];
 export const ownerScopeFilter = (user: any, ownedOnly: boolean) => {
   if (!user || !OWNER_SCOPED_ROLES.includes(user.role)) return null;
-  const ids = [String(user._id), user.parentAgentId ? String(user.parentAgentId) : ''].filter(Boolean);
+  const ids = [String(user._id), ...linkedAgentIds(user)];
   const own: any = { ownerId: { $in: ids } };
   // Order forms also offer the sign company's own rental stock. Items merely *named* after another agent/office
   // (legacy text owners not linked to a profile) are not rentals and stay hidden until staff assign a real owner.
@@ -117,7 +118,8 @@ export const ownerScopeFilter = (user: any, ownedOnly: boolean) => {
   return ownedOnly ? own : { $or: [own, rental] };
 };
 
-const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>) => {
+const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>, ownerOf?: (i: any) => string) => {
+  const ownerName = (ownerOf ?? (await ownerNameLookup([item])))(item);
   const layouts = shapes ?? (item.visualizerLayout ? await postTypeLayouts() : undefined);
   const barcode = resolveBarcode(item, idx);
   const qrCode = await generateQrDataUrl(barcode);
@@ -132,13 +134,13 @@ const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, stri
     itemType: canonicalItemType(item.itemType) || 'Sign Post',
     active: item.active !== false,
     size: item.size || 'Standard',
-    owner: item.assignedAgent || item.owner || 'Instapost LLC',
-    assignedAgent: item.assignedAgent || item.owner || 'Instapost LLC',
+    owner: ownerName,
+    assignedAgent: ownerName,
     assignedAgentId: item.assignedAgentId ? String(item.assignedAgentId) : null,
     itemId: item.itemId || '',
     ownerType: item.ownerType || 'Sign company',
     ownerId: item.ownerId || (item.assignedAgentId ? String(item.assignedAgentId) : ''),
-    ownerName: item.assignedAgent || item.owner || 'Instapost LLC',
+    ownerName,
     postType: postTypesOf(item)[0] || '',
     compatiblePostTypes: postTypesOf(item),
     ply: item.ply || '',
@@ -173,6 +175,7 @@ const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, stri
   for (const key of META_FIELDS) {
     if (item[key] !== undefined) base[key] = item[key];
   }
+  base.assignedAgent = ownerName; // the raw stored name copied above can be out of date
   return base;
 };
 
@@ -228,7 +231,8 @@ export class InventoryService {
     const filter = and.length ? { $and: and } : {};
     const items = await Inventory.find(filter).sort({ createdAt: -1 }).lean();
     const shapes = await postTypeLayouts();
-    return Promise.all(items.map((item, idx) => formatInventoryItem(item, idx, shapes)));
+    const ownerOf = await ownerNameLookup(items);
+    return Promise.all(items.map((item, idx) => formatInventoryItem(item, idx, shapes, ownerOf)));
   }
 
   /** One item by id or by any code, within the caller's inventory visibility (used by the label print page). */
@@ -328,11 +332,11 @@ export class InventoryService {
       existing.ownerType = owner.ownerType as any;
       existing.ownerId = owner.ownerId;
       existing.assignedAgent = owner.ownerName;
-      existing.owner = owner.ownerName || 'Instapost LLC';
+      existing.owner = owner.ownerName || SIGN_COMPANY_MARKER;
       existing.assignedAgentId = (owner.ownerId || undefined);
     } else if (payload.assignedAgent !== undefined) {
       existing.assignedAgent = String(payload.assignedAgent).trim();
-      existing.owner = String(payload.assignedAgent).trim() || 'Instapost LLC';
+      existing.owner = String(payload.assignedAgent).trim() || SIGN_COMPANY_MARKER;
     } else if (payload.owner !== undefined) {
       existing.owner = String(payload.owner).trim();
       existing.assignedAgent = String(payload.owner).trim();
@@ -366,7 +370,7 @@ export class InventoryService {
     existing.lastUpdated = new Date().toLocaleDateString('en-GB');
 
     for (const key of META_FIELDS) {
-      if (key === 'lastUpdated') continue;
+      if (key === 'lastUpdated' || key === 'assignedAgent' || key === 'assignedAgentId') continue; // owner fields are resolved above
       if (payload[key] !== undefined) (existing as any)[key] = payload[key];
     }
 
@@ -535,7 +539,7 @@ export class InventoryService {
       barcode,
       serialNo: item?.serialNo || '',
       location: item?.location || 'Warehouse-1',
-      owner: item?.owner || 'Instapost LLC',
+      owner: item ? (await ownerNameLookup([item]))(item) : 'Sign company',
       qty: item?.total ?? item?.available ?? 0,
     };
   }

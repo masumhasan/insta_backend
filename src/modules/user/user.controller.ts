@@ -5,6 +5,7 @@ import { AppError } from '../../utils/apiError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { isSelf } from './user.policy';
+import { customerStats, statsOf } from './user.stats';
 
 const actorOf = (req: Request) => (req as any).user;
 
@@ -40,6 +41,16 @@ export const requestTeamLead = asyncHandler(async (req: Request, res: Response) 
   if (!isStaff(actorOf(req)) && !isSelf(actorOf(req), id)) throw new AppError('You can only apply for yourself.', 403);
   const result = await UserService.requestTeamLead(id, req.body);
   return ApiResponse.success(res, 200, 'Team lead application submitted', result);
+});
+
+export const getMyAgents = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, 200, 'Linked agents retrieved', await UserService.getLinkedAgents(actorOf(req)));
+});
+
+/** Real order counts and averages for one agent/office (staff profile screen). */
+export const getUserStats = asyncHandler(async (req: Request, res: Response) => {
+  const id = req.params.id as string;
+  return ApiResponse.success(res, 200, 'Customer stats retrieved', statsOf(await customerStats([id]), id));
 });
 
 export const addCrmNote = asyncHandler(async (req: Request, res: Response) => {

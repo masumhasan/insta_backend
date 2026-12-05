@@ -22,6 +22,7 @@ export interface IServiceItemDocument extends Document {
     | 'task_builder'
     | 'terms_pricing'
     | 'academy'
+    | 'academy_category'
     | 'entry_method'
     | 'info_popup'
     | 'print_template'
@@ -63,6 +64,7 @@ const serviceItemSchema = new Schema<IServiceItemDocument>(
         'task_builder',
         'terms_pricing',
         'academy',
+        'academy_category',
         'entry_method',
         'info_popup',
         'print_template',

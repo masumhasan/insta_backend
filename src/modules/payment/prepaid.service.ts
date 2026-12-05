@@ -2,6 +2,7 @@ import { User } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { PrepaidEntry } from './prepaid.model';
+import { linkedAgentIds } from '../user/user.links';
 
 const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
 const MAX_TOP_UP = 100000;
@@ -17,9 +18,13 @@ export type BillingOptions = { accountId: string; accountName: string; prepaidEn
 export async function billingAccountId(currentUser: any, forUserId?: unknown): Promise<string> {
   const target = isStaff(currentUser) ? String(forUserId || '').trim() : String(currentUser?._id || '');
   if (!OBJECT_ID.test(target)) return '';
-  const u: any = await User.findById(target).select('role parentAgentId').lean();
+  const u: any = await User.findById(target).select('role parentAgentId linkedAgentIds').lean();
   if (!u) return '';
-  return u.role === 'Assistant' && OBJECT_ID.test(String(u.parentAgentId || '')) ? String(u.parentAgentId) : target;
+  if (u.role !== 'Assistant') return target;
+  // An assistant pays under the agent/office the order is for (one of the accounts they are linked to), else their main one.
+  const linked = linkedAgentIds(u);
+  const chosen = String(forUserId || '').trim();
+  return linked.includes(chosen) ? chosen : linked[0] || target;
 }
 
 export async function billingOptions(accountId: string): Promise<BillingOptions> {
@@ -35,21 +40,28 @@ export async function billingOptions(accountId: string): Promise<BillingOptions>
 
 export const OFFICE_ROLES = ['Team Lead', 'Office Manager'];
 
-/** Who pays an agent's orders: the agent's own `payer` choice, else the office default. */
-export const officePaysFor = (agent: any, office: any) => (agent?.payer || (office?.officePays ? 'office' : 'agent')) === 'office';
+/**
+ * Who pays an agent's orders: the agent's own `payer` choice, else the office default. When the office pays, it pays only
+ * for the order types in the agent's `officeServices` (empty = all); the agent pays any other service themselves.
+ */
+export const officePaysFor = (agent: any, office: any, orderType?: string) => {
+  if ((agent?.payer || (office?.officePays ? 'office' : 'agent')) !== 'office') return false;
+  const covered: string[] = agent?.officeServices || [];
+  return !orderType || !covered.length || covered.includes(orderType);
+};
 
 /**
  * The balance an order is paid from. An agent moved into an office by staff (`officeId`) draws from the office's
  * balance when the office pays for that agent (see officePaysFor), and then only from it. Otherwise the customer's own
  * balance. `accountId` is the account to deduct from; `viaOffice` tells the checkout it is the office's money.
  */
-export async function prepaidSource(accountId: string): Promise<BillingOptions & { viaOffice: boolean }> {
+export async function prepaidSource(accountId: string, orderType?: string): Promise<BillingOptions & { viaOffice: boolean }> {
   const own = await billingOptions(accountId);
   if (!own.accountId) return { ...own, viaOffice: false };
-  const u: any = await User.findById(own.accountId).select('role officeId payer').lean();
+  const u: any = await User.findById(own.accountId).select('role officeId payer officeServices').lean();
   if (u?.role !== 'Agent' || !OBJECT_ID.test(String(u.officeId || ''))) return { ...own, viaOffice: false };
   const office: any = await User.findOne({ _id: u.officeId, role: { $in: OFFICE_ROLES }, status: 'active' }).select('_id officePays').lean();
-  return office && officePaysFor(u, office) ? { ...(await billingOptions(String(office._id))), viaOffice: true } : { ...own, viaOffice: false };
+  return office && officePaysFor(u, office, orderType) ? { ...(await billingOptions(String(office._id))), viaOffice: true } : { ...own, viaOffice: false };
 }
 
 const record = (userId: string, type: string, amountCents: number, balanceAfterCents: number, extra: { orderNumber?: string; note?: string; by?: string } = {}) =>

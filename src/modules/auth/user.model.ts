@@ -39,7 +39,12 @@ export interface IUserDocument extends Document {
   imageUrl?: string;
   publicId?: string;
   staffRole?: string;
+  /** Assistant only: the main agent/office they work for. */
   parentAgentId?: string;
+  /** Assistant only: every agent/office they work for (includes the main one); set by staff. */
+  linkedAgentIds?: string[];
+  /** Agent only: order types the office pays for when it pays for this agent; empty = all of them. */
+  officeServices?: string[];
   /** 'invoice_later' = the sign company approved this customer for Invoice Later (the checkout shows that tab only then). */
   paymentMethodPreference?: 'credit_card' | 'invoice_later' | '';
   /** Prepaid account: staff activate it and add money; orders are deducted from the balance (kept in cents). */
@@ -113,6 +118,8 @@ const userSchema = new Schema<IUserDocument>(
     publicId: { type: String, default: '' },
     staffRole: { type: String, default: '' },
     parentAgentId: { type: String, default: '', index: true },
+    linkedAgentIds: { type: [String], default: [], index: true },
+    officeServices: { type: [String], default: [] },
     paymentMethodPreference: {
       type: String,
       enum: ['credit_card', 'invoice_later', ''],

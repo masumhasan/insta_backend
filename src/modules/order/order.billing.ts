@@ -10,7 +10,7 @@ import { billingAccountId, billingOptions, prepaidSource } from '../payment/prep
  *   office balance, see prepaidSource).
  * Returns the account whose balance pays a prepaid order (empty for the other methods).
  */
-export async function assertBillingAllowed(paymentMethod: string, payload: any, currentUser: any): Promise<string> {
+export async function assertBillingAllowed(paymentMethod: string, payload: any, currentUser: any, orderType?: string): Promise<string> {
   if (paymentMethod !== 'invoice' && paymentMethod !== 'prepaid') return '';
   if (paymentMethod === 'invoice' && currentUser?.role === 'Warehouse manager') return '';
   const accountId = await billingAccountId(currentUser, payload.agentId);
@@ -20,7 +20,7 @@ export async function assertBillingAllowed(paymentMethod: string, payload: any, 
     return '';
   }
   if (!accountId) throw new AppError('Prepaid needs a customer account. Choose the agent or office the order is for.', 400);
-  const source = await prepaidSource(accountId);
+  const source = await prepaidSource(accountId, orderType);
   if (!source.prepaidEnabled) throw new AppError('Prepaid is not active for this customer.', 403);
   return source.accountId;
 }

@@ -7,6 +7,7 @@ import { ServiceItem } from './service.model';
 /** Item types only some roles may create, edit or delete. Everyone signed in can still read them. */
 const TYPE_WRITERS: Record<string, string[]> = {
   academy: ['Admin'], // Academy is authored in the Admin portal and only viewed elsewhere.
+  academy_category: ['Admin'],
   terms_pricing: ['Admin', 'Sign company'], // Terms & Pricing is written by the Sign Company; Agents/Assistants/Offices only read it.
 };
 

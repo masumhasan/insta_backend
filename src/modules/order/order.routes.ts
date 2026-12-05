@@ -24,6 +24,7 @@ import { authenticate } from '../../middlewares/auth.middleware';
 import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 import { getOrderNotes, addOrderNote } from './order.notes';
 import { addExtraCharge } from './order.extraCharge';
+import { deleteOrder } from './order.delete';
 import { markProductionComplete, respondDesignApproval, uploadDesignProof } from './order.designApproval.controller';
 
 const router = Router();
@@ -39,6 +40,7 @@ router.post('/import-csv', authorizeRoles('Admin', 'Sign company', 'Office Manag
 router.post('/', createOrder);
 router.get('/:id', getOrderById);
 router.patch('/:id', updateOrder);
+router.delete('/:id', authorizeRoles('Admin', 'Sign company'), deleteOrder);
 // Custom design approval (order.designApproval.ts): the customer answers, staff send proofs and finish production.
 router.post('/:id/design-approval', authorizeRoles('Agent', 'Assistant', 'Team Lead'), respondDesignApproval);
 router.post('/:id/design-proof', authorizeRoles(...STAFF_ROLES), uploadDesignProof);
@@ -50,32 +52,32 @@ router.post('/:id/notes', authorizeRoles(...STAFF_ROLES), addOrderNote);
 router.post('/:id/extra-charges', authorizeRoles(...STAFF_ROLES), addExtraCharge);
 router.patch(
   '/:id/assign',
-  authorizeRoles('Admin', 'Sign company', 'Warehouse manager', 'Office Manager'),
+  authorizeRoles('Admin', 'Sign company', 'Office Manager'),
   assignInstaller
 );
 router.patch('/:id/due-date-request', requestDueDateChange);
 router.patch('/:id/reschedule', authorizeRoles('Agent', 'Assistant', 'Team Lead'), rescheduleOrderDueDate);
 router.patch(
   '/:id/pull-list',
-  authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Warehouse manager', 'Office Manager'),
+  authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Office Manager'),
   updateOrderPullList
 );
 router.post(
   '/:id/pull-list/scan',
-  authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Warehouse manager', 'Office Manager'),
+  authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Office Manager'),
   scanPullItem
 );
 router.post('/:id/refund', authorizeRoles('Admin', 'Sign company', 'Office Manager'), refundOrder);
 router.post('/:id/process-payment', authorizeRoles('Admin', 'Sign company', 'Office Manager'), processOrderPayment);
 router.post(
   '/:id/photo',
-  authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Warehouse manager', 'Office Manager'),
+  authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Office Manager'),
   uploadImage.any(),
   addPhoto
 );
 router.delete(
   '/:id/photo',
-  authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Warehouse manager', 'Office Manager'),
+  authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Office Manager'),
   removePhoto
 );
 

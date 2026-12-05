@@ -30,7 +30,7 @@ export function assertCanList(actor: Actor, query: { parentAgentId?: string; rol
 }
 
 /** Throws unless the actor may create/edit/delete a user of `targetRole` (owned by `targetParentId`). */
-export function assertCanManage(actor: Actor, targetRole: string, targetParentId?: string, action = 'manage') {
+export function assertCanManage(actor: Actor, targetRole: string, targetParentId?: string | string[], action = 'manage') {
   if (!actor) throw new AppError('Authentication required.', 401);
   if (isStaff(actor)) {
     // Only an Admin may create or change Admin accounts.
@@ -40,7 +40,7 @@ export function assertCanManage(actor: Actor, targetRole: string, targetParentId
   const actorRoleKey = Object.keys(MANAGEABLE_BY).find((k) => norm(k) === norm(actor.role));
   const allowed = (actorRoleKey ? MANAGEABLE_BY[actorRoleKey] : []).map(norm);
   if (!allowed.includes(norm(targetRole))) throw new AppError(`Your role cannot ${action} ${targetRole} accounts.`, 403);
-  if (norm(actor.role) === 'agent' && String(targetParentId || '') !== actorId(actor)) {
+  if (norm(actor.role) === 'agent' && ![targetParentId].flat().map((v) => String(v || '')).includes(actorId(actor))) {
     throw new AppError('You can only manage your own assistants.', 403);
   }
 }

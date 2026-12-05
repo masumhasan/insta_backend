@@ -4,6 +4,7 @@ import { NotificationService } from '../notification/notification.service';
 import { isOrderVisibleToUser } from './order.service';
 import { canRescheduleFor } from './order.dates';
 import { getReschedulePolicy, rescheduleClosed, rescheduleClosedMessage } from './order.reschedulePolicy';
+import { assertBusinessDay } from './order.businessDays';
 
 const mdy = (iso: string) => {
   const [y, m, d] = iso.split('-');
@@ -25,6 +26,7 @@ export async function rescheduleOrder(id: string, body: { dueDate?: string; reas
   // One day of slack: the agent's "today" can still be yesterday in UTC (US evenings).
   const earliest = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   if (dueDate < earliest) throw new AppError('The new due date cannot be in the past.', 400);
+  await assertBusinessDay(dueDate);
   const reason = String(body?.reason || '').trim().slice(0, 500);
 
   const order = await Order.findOne({ $or: [{ _id: /^[0-9a-fA-F]{24}$/.test(id) ? id : null }, { orderNumber: id }] });

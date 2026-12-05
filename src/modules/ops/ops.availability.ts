@@ -6,6 +6,7 @@ import { AppError } from '../../utils/apiError';
 import { formatUsDate } from '../../utils/formatUsDate';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
+import { closedWeekdays, weekdayOf } from '../order/order.businessDays';
 
 /**
  * Live media appointment slots.
@@ -122,6 +123,8 @@ export async function getMediaAvailability(query: { date?: unknown; durationMinu
   const { row } = await businessDay(date);
   const zone = zoneOf(row?.start || row?.end || '');
   const base = { date, durationMinutes: duration, timeZone: zone.abbr, stepMinutes: SLOT_STEP_MINUTES };
+  // Business Days (Settings > Schedules) close the whole day for every service, media included.
+  if ((await closedWeekdays()).includes(weekdayOf(date))) return { ...base, open: '', close: '', closed: true, reason: 'We are closed on this day.', slots: [] as string[] };
   if (!row || row.enabled === false) return { ...base, open: '', close: '', closed: true, reason: 'Closed on this day.', slots: [] as string[] };
   const open = toMinutes(row.start) ?? 9 * 60;
   const close = toMinutes(row.end) ?? 18 * 60;

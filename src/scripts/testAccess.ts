@@ -61,6 +61,9 @@ async function main() {
     { who: 'nobody', method: 'PUT', path: '/ops/settings/guardtest', body: { value: 1 }, expect: 401 },
     { who: 'nobody', method: 'POST', path: `/invoices/client/${NOBODY}/refund`, body: { type: 'full', amount: 1 }, expect: 401 },
     { who: 'nobody', method: 'POST', path: `/invoices/client/${NOBODY}/pay`, body: { amount: 1, method: 'Check', reference: '1001' }, expect: 401 },
+    { who: 'nobody', method: 'DELETE', path: `/orders/${NOBODY}`, expect: 401 },
+    { who: 'Agent', method: 'DELETE', path: `/orders/${NOBODY}`, expect: 403 },
+    { who: 'Admin', method: 'DELETE', path: `/orders/${NOBODY}`, expect: 404 },
     { who: 'nobody', method: 'PATCH', path: `/inventory/${NOBODY}`, body: {}, expect: 401 },
     { who: 'nobody', method: 'DELETE', path: `/inventory/${NOBODY}`, expect: 401 },
     { who: 'Warehouse manager', method: 'DELETE', path: `/inventory/${NOBODY}`, expect: 403, note: 'only the platform Admin deletes inventory' },
@@ -72,6 +75,11 @@ async function main() {
     { who: 'Warehouse manager', method: 'PATCH', path: `/orders/${NOBODY}/reschedule`, body: { dueDate: '2099-01-01' }, expect: 403 },
     { who: 'Admin', method: 'PATCH', path: `/orders/${NOBODY}/reschedule`, body: { dueDate: '2099-01-01' }, expect: 403, note: 'staff edit due dates via PATCH /orders/:id' },
     { who: 'Agent', method: 'PATCH', path: `/orders/${NOBODY}/reschedule`, body: { dueDate: '2099-01-01' }, expect: 404 },
+    // The warehouse portal's Orders tab is view only: no assigning, photos or checklist edits.
+    { who: 'Warehouse manager', method: 'PATCH', path: `/orders/${NOBODY}/assign`, body: { installerName: 'x' }, expect: 403, note: 'warehouse is view only on orders' },
+    { who: 'Warehouse manager', method: 'PATCH', path: `/orders/${NOBODY}/pull-list`, body: { pullList: [] }, expect: 403 },
+    { who: 'Warehouse manager', method: 'POST', path: `/orders/${NOBODY}/photo`, body: { imageUrl: 'https://res.cloudinary.com/demo/x.jpg' }, expect: 403 },
+    { who: 'Admin', method: 'PATCH', path: `/orders/${NOBODY}/assign`, body: { unassign: true }, expect: 404, note: 'staff still pass the guard' },
     // ---- public routes stay public (landing site)
     { who: 'nobody', method: 'GET', path: '/catalog/items/faq', expect: 200 },
     { who: 'nobody', method: 'GET', path: '/ops/settings/contact_us', expect: 200 },

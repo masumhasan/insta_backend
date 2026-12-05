@@ -101,14 +101,25 @@ const cleanFeatures = (raw: unknown): string[] => {
   return raw.map((f) => String(f ?? '').trim().slice(0, 200)).filter(Boolean).slice(0, 50);
 };
 
+const BROKERAGE_FIELDS = ['brokerName', 'phone', 'email', 'streetAddress', 'city', 'state', 'zipCode'] as const;
+
+/** Brokerage contact details live in options: trimmed text, and the email (when given) must look like one. */
+const cleanBrokerage = (options: any) => {
+  const out = { ...options };
+  for (const k of BROKERAGE_FIELDS) if (out[k] !== undefined) out[k] = String(out[k] ?? '').trim().slice(0, 200);
+  if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email)) throw new AppError('Enter a valid brokerage email address.', 400);
+  return out;
+};
+
 /** Checks the type-specific `options` keys of a catalog item before it is saved. */
 export function normaliseItemOptions(type: string, options: any) {
   if (!options || typeof options !== 'object') return options;
-  const out = { ...options };
+  const out = type === 'brokerage' ? cleanBrokerage(options) : { ...options };
   if (type === 'service' && out.orderType !== undefined) out.orderType = cleanAddOnOrderType(out.orderType);
   if (type === 'option' && out.appliesTo !== undefined) out.appliesTo = cleanTargets(out.appliesTo);
   if (type === 'settings_service' && out.features !== undefined) out.features = cleanFeatures(out.features);
   if (type === 'settings_service' && out.displayOrder !== undefined) out.displayOrder = cleanDisplayOrder(out.displayOrder);
+  if (out.published !== undefined) out.published = out.published === true || out.published === 'true';
   if (out.active !== undefined) out.active = out.active !== false && out.active !== 'false';
   return type === 'announcement' ? normaliseAnnouncementOptions(out) : out;
 }

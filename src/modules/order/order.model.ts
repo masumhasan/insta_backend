@@ -4,6 +4,8 @@ import { stampStatusDates } from './order.dates';
 export interface IOrderPhoto {
   imageUrl: string;
   publicId: string;
+  /** 'order' = the customer's property overview photo from the order form; 'field' = proof uploaded by staff/technician. */
+  source?: 'order' | 'field';
 }
 
 /** Customer approval of custom printed pieces (see order.designApproval.ts). Absent on orders that need none. */
@@ -129,6 +131,7 @@ const orderPhotoSchema = new Schema<IOrderPhoto>(
   {
     imageUrl: { type: String, required: true },
     publicId: { type: String, default: '' },
+    source: { type: String, enum: ['order', 'field'] },
   },
   { _id: false }
 );

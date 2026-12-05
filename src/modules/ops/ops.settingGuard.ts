@@ -7,10 +7,14 @@ const SETTING_WRITERS: Record<string, string[]> = {
   terms_condition: ['Admin'], // Terms shown to Agents, Offices and Assistants (and on the public site).
   terms_condition_sign_company: ['Admin'], // Terms specific to Sign Companies.
   terms_pricing: ['Admin', 'Sign company'], // Written by the Sign Company, read-only for Agents/Assistants/Offices.
+  business_days: ['Admin', 'Sign company'], // Weekdays the business is closed; read by every order form.
+  company_info: ['Admin'], // Company profile: Admin only, or an Admin acting as the Sign Company (below).
 };
 
 export const guardSettingWrite = (req: AuthRequest, _res: Response, next: NextFunction): void => {
-  const allowed = SETTING_WRITERS[String(req.params.key)];
+  const key = String(req.params.key);
+  const allowed = SETTING_WRITERS[key];
+  if (key === 'company_info' && req.impersonatedBy) return next();
   if (allowed && !allowed.includes(String(req.user?.role))) {
     return next(new AppError(`Only ${allowed.join(' / ')} can edit this setting.`, 403));
   }

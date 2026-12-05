@@ -8,6 +8,8 @@ import { randomBytes } from 'crypto';
 import { assertCanList, assertCanManage, isSelf } from './user.policy';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { applyStaffProfileFields } from './user.profile';
+import { applyLinks, linkedAgentIds } from './user.links';
+import { customerStats, statsOf } from './user.stats';
 import { notifyMentions, extractMentions } from '../notification/mentions';
 
 export interface IGetUsersQuery {
@@ -37,8 +39,9 @@ export class UserService {
       };
     }
 
+    // An assistant belongs to its main agent/office and to any others staff linked it to.
     if (query.parentAgentId) {
-      filter.parentAgentId = query.parentAgentId;
+      filter.$and = [{ $or: [{ parentAgentId: query.parentAgentId }, { linkedAgentIds: query.parentAgentId }] }];
     }
     // The agents moved into one office (office profile).
     if (query.officeId) filter.officeId = String(query.officeId);
@@ -64,7 +67,9 @@ export class UserService {
       User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     ]);
 
+    const stats = await customerStats(users.filter((u: any) => u.role === 'Agent').map((u: any) => String(u._id)));
     const formattedUsers = users.map((u: any) => ({
+      totalOrders: statsOf(stats, String(u._id)).totalOrders,
       id: u._id.toString(),
       _id: u._id.toString(),
       name: u.name,
@@ -87,6 +92,8 @@ export class UserService {
       howDidYouHear: u.howDidYouHear || '',
       staffRole: u.staffRole || '',
       parentAgentId: u.parentAgentId || '',
+      agentIds: u.role === 'Assistant' ? linkedAgentIds(u) : [],
+      officeServices: u.officeServices || [],
       paymentMethodPreference: u.paymentMethodPreference || '',
       teamLeadApplication: u.teamLeadApplication || { status: 'none' },
       crm: u.crm || {},
@@ -120,6 +127,17 @@ export class UserService {
     };
   }
 
+  /** The agents/offices the signed-in assistant may order for (set by the sign company); main one first. */
+  static async getLinkedAgents(actor?: any) {
+    const ids = actor?.role === 'Assistant' ? linkedAgentIds(actor) : [];
+    if (!ids.length) return [];
+    const rows: any[] = await User.find({ _id: { $in: ids }, status: { $nin: ['blocked', 'rejected', 'pending_approval', 'pending'] } }).select('name role email phone office brokerage').lean();
+    return ids
+      .map((id) => rows.find((r) => String(r._id) === id))
+      .filter(Boolean)
+      .map((u) => ({ id: String(u._id), _id: String(u._id), name: u.name, role: u.role, email: u.email || '', phone: u.phone || '', office: u.office || '', brokerage: u.brokerage || '' }));
+  }
+
   static async createUser(payload: {
     name?: string;
     fullName?: string;
@@ -134,6 +152,7 @@ export class UserService {
     brokerageId?: string;
     staffRole?: string;
     parentAgentId?: string;
+    agentIds?: string[];
     paymentMethodPreference?: 'credit_card' | 'invoice_later' | '';
   }, actor?: any) {
     const resolvedName = String(payload.name || payload.fullName || '').trim();
@@ -161,6 +180,9 @@ export class UserService {
     // A brokerage picked from Settings > Brokerage (validated there) wins over free text.
     const brokerageLink: any = {};
     if (payload.brokerageId) await applyStaffProfileFields(brokerageLink, { brokerageId: payload.brokerageId });
+    // Staff can link a new assistant to several agents/offices at once (the first is the main one).
+    const links: any = { role: canonicalRole };
+    if (isStaff(actor)) await applyLinks(links, payload);
     const generated = payload.password ? '' : randomBytes(9).toString('base64url');
     const tempPassword = payload.password || generated;
     const user = await User.create({
@@ -175,7 +197,8 @@ export class UserService {
       brokerage: brokerageLink.brokerage || payload.brokerage || '',
       brokerageId: brokerageLink.brokerageId || '',
       staffRole: payload.staffRole || '',
-      parentAgentId,
+      parentAgentId: links.parentAgentId ?? parentAgentId,
+      linkedAgentIds: links.linkedAgentIds || [],
       paymentMethodPreference: payload.paymentMethodPreference || '',
       imageUrl: hasImageUpdate ? imageUrl : '',
       publicId: hasImageUpdate ? publicId : '',
@@ -202,10 +225,10 @@ export class UserService {
     if (!user) throw new AppError('User not found.', 404);
     const payload = { ...rawPayload };
     const self = isSelf(actor, id);
-    if (!self || isStaff(actor)) assertCanManage(actor, user.role, user.parentAgentId, 'edit');
+    if (!self || isStaff(actor)) assertCanManage(actor, user.role, linkedAgentIds(user), 'edit');
     if (!isStaff(actor)) {
       // Managers and the user themselves cannot change identity, ownership or CRM/approval fields.
-      for (const k of ['role', 'parentAgentId', 'company', 'staffRole', 'teamLeadApplication', 'crm', 'paymentMethodPreference', 'email', 'brokerageId', 'officeId', 'payer', 'officePays']) delete payload[k];
+      for (const k of ['role', 'parentAgentId', 'company', 'staffRole', 'teamLeadApplication', 'crm', 'paymentMethodPreference', 'email', 'brokerageId', 'officeId', 'payer', 'officePays', 'agentIds', 'officeServices']) delete payload[k];
       if (self || !['active', 'blocked'].includes(payload.status)) delete payload.status;
     }
     if (payload.role) {
@@ -218,7 +241,8 @@ export class UserService {
     if (payload.phone !== undefined) user.phone = payload.phone;
     if (payload.address !== undefined) user.address = payload.address;
     if (payload.role) user.role = payload.role;
-    if (payload.company) user.company = payload.company;
+    // A Sign Company's own company name is changed by the Admin only (Company Profile is locked for the sign company).
+    if (payload.company && !(user.role === 'Sign company' && actor?.role !== 'Admin')) user.company = payload.company;
     if (payload.status) user.status = payload.status;
     if (payload.office !== undefined) user.office = payload.office;
     if (payload.brokerage !== undefined) user.brokerage = payload.brokerage;
@@ -285,6 +309,8 @@ export class UserService {
       officeId: user.officeId || '',
       payer: user.payer || '',
       officePays: !!user.officePays,
+      officeServices: user.officeServices || [],
+      agentIds: user.role === 'Assistant' ? linkedAgentIds(user) : [],
       brokerage: user.brokerage || '',
       brokerageId: user.brokerageId || '',
       lastContactDate: user.lastContactDate || '',

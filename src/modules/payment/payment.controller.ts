@@ -73,7 +73,7 @@ export const postChargeOrder = asyncHandler(async (req: Request, res: Response) 
 export const getBilling = asyncHandler(async (req: Request, res: Response) => {
   const accountId = await billingAccountId(user(req), req.query.userId);
   // Prepaid shows the balance the order would really use: the customer's own, else their office's.
-  const { prepaidEnabled, prepaidBalance, viaOffice, accountName } = await prepaidSource(accountId);
+  const { prepaidEnabled, prepaidBalance, viaOffice, accountName } = await prepaidSource(accountId, String(req.query.type || '') || undefined);
   const own = await billingOptions(accountId);
   // The office's balance is never shown to the agent: they only learn the order is paid under the office prepaid account.
   const hideBalance = viaOffice && !isStaff(user(req));

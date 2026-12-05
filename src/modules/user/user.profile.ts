@@ -1,6 +1,7 @@
 import { User } from '../auth/user.model';
 import { ServiceItem } from '../catalog/service.model';
 import { AppError } from '../../utils/apiError';
+import { applyLinks } from './user.links';
 
 const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
 
@@ -9,6 +10,7 @@ const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
  * assertCanManage): the login email and the linked brokerage (a "brokerage" catalog item, Settings > Brokerage).
  */
 export async function applyStaffProfileFields(user: any, payload: any) {
+  await applyLinks(user, payload);
   if (String(payload.email ?? '').trim()) {
     const email = String(payload.email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError('Enter a valid email address.', 400);

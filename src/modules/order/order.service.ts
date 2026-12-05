@@ -1,6 +1,7 @@
 import { Order } from './order.model';
 import { geocodeAddress } from '../geo/geocode.service';
-import { OrderMediaService, normalizePhotos } from './order.media.service';
+import { OrderMediaService } from './order.media.service';
+import { fieldPhotos, normalizePhotos, propertyPhotoOf } from './order.photos';
 import { User } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
 import { formatUsDate } from '../../utils/formatUsDate';
@@ -8,17 +9,19 @@ import { assertNoBase64 } from '../../utils/imageGuard';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { priceCustomerOrder } from './order.pricing';
 import { legacyPostKeys, priceInstallExtras, resolvePostSetups } from './order.postSetups';
-import { assertFieldStatusChange, assignedStatusFor, isFieldUser, nextStatuses, pendingStatusFor, assertDispatchAllowed, READY_TO_INSTALL } from './order.workflow';
+import { assertFieldStatusChange, assertStaffStatusChange, WEATHER_DELAY, assignedStatusFor, isFieldUser, nextStatuses, pendingStatusFor, assertDispatchAllowed, READY_TO_INSTALL } from './order.workflow';
 import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignApproval, notifyDesignRequested } from './order.designApproval';
 import { Coupon } from '../catalog/coupon.model';
 import { canRescheduleFor, computeDaysInField } from './order.dates';
 import { getReschedulePolicy } from './order.reschedulePolicy';
+import { assertBusinessDay } from './order.businessDays';
 import { renewalsForOrder } from './order.renewal';
 import { listOrders } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
 import { prepareMediaOrder } from './order.mediaBooking';
 import { priceOtherServices } from './order.otherServices';
 import { assertBillingAllowed } from './order.billing';
+import { linkedAgentIds } from '../user/user.links';
 import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
 
 /** Money and payment fields: only staff may set or change them after an order exists. */
@@ -45,6 +48,15 @@ export interface IGetOrdersQuery {
   page?: string | number;
   limit?: string | number;
 }
+
+/**
+ * Grouped status filters. "pending" = every open order still to be processed (unscheduled and scheduled together);
+ * "scheduled" = a technician is assigned and the job has not been done yet.
+ */
+const STATUS_GROUPS: Record<string, string> = {
+  pending: '^(pending|scheduled|assigned)( up| down)?$|^ready to install$',
+  scheduled: '^(scheduled|assigned)( up| down)?$',
+};
 
 const STATUS_FILTER_MAP: Record<string, string> = {
   waiting_payment: 'Waiting on Payment',
@@ -92,19 +104,26 @@ const TYPE_ALIASES: Record<string, string> = {
 
 /**
  * Who an order belongs to. Agents, assistants and team leads cannot pick another person: the order is theirs.
- * The one exception is a Team Lead ordering for an active agent (the "Order For Agent" action).
+ * The exceptions: a Team Lead ordering for an active agent (the "Order For Agent" action), and an Assistant ordering
+ * for one of the agents/offices the sign company linked them to (an assistant may work for several).
  * Staff and warehouse managers keep choosing the agent on the form.
  */
 const enforceOrderOwner = async (payload: any, currentUser?: any) => {
   if (!currentUser || !REQUESTER_ROLES.includes(currentUser.role)) return payload;
   const self = String(currentUser._id);
-  const forOther = currentUser.role === 'Team Lead' && payload.agentId && String(payload.agentId) !== self;
+  const forOther = ['Team Lead', 'Assistant'].includes(currentUser.role) && payload.agentId && String(payload.agentId) !== self;
   if (!forOther) {
     return { ...payload, agentId: self, agent: currentUser.name, parentAgentId: currentUser.parentAgentId || '' };
   }
   if (!/^[0-9a-fA-F]{24}$/.test(String(payload.agentId))) throw new AppError('Choose a valid agent.', 400);
   const target: any = await User.findById(payload.agentId).select('name role status parentAgentId').lean();
-  if (!target || target.role !== 'Agent' || ['blocked', 'rejected', 'pending_approval'].includes(target.status)) {
+  const inactive = !target || ['blocked', 'rejected', 'pending_approval', 'pending'].includes(target.status);
+  if (currentUser.role === 'Assistant') {
+    // The picker only lists the linked accounts; the server holds the same line.
+    if (inactive || !linkedAgentIds(currentUser).includes(String(target._id))) throw new AppError('You can only order for the agents or offices you are linked to.', 403);
+    return { ...payload, agentId: String(target._id), agent: target.name, parentAgentId: String(target._id) };
+  }
+  if (inactive || target.role !== 'Agent') {
     throw new AppError('Team leads can only place orders for an active agent.', 403);
   }
   return { ...payload, agentId: String(target._id), agent: target.name, parentAgentId: target.parentAgentId || '' };
@@ -170,7 +189,9 @@ const formatOrder = (o: any) => ({
   installerName: o.installerName || '',
   installerEmail: o.installerEmail || '',
   installerId: o.installerId || '',
-  photos: normalizePhotos(o.photos),
+  // Proof photos only; the customer's property overview photo is sent separately for the Order Info tab.
+  photos: fieldPhotos(o),
+  propertyPhoto: propertyPhotoOf(o),
   pullList: Array.isArray(o.pullList) ? o.pullList : [],
   readyForInstall: !!o.pullReadyAt,
   readyForInstallAt: o.pullReadyAt ? new Date(o.pullReadyAt).toISOString() : '',
@@ -188,11 +209,8 @@ const formatOrder = (o: any) => ({
   createdAt: o.createdAt ? new Date(o.createdAt).toISOString() : undefined,
 });
 
-const resolveParentAgentName = async (parentAgentId?: string): Promise<string> => {
-  if (!parentAgentId || !/^[0-9a-fA-F]{24}$/.test(parentAgentId)) return '';
-  const parent = await User.findById(parentAgentId).select('name').lean();
-  return parent?.name || '';
-};
+const resolveLinkedAgentNames = async (ids: string[]): Promise<string[]> =>
+  ids.length ? ((await User.find({ _id: { $in: ids } }).select('name').lean()) as any[]).map((u) => u.name).filter(Boolean) : [];
 
 export const buildScopeClause = async (currentUser?: any) => {
   if (!currentUser?.role) return null;
@@ -208,13 +226,14 @@ export const buildScopeClause = async (currentUser?: any) => {
     return { $or: [{ agentId: currentUser._id?.toString() }, { agent: currentUser.name }] };
   }
   if (currentUser.role === 'Assistant') {
-    const targetAgent = currentUser.parentAgentId || currentUser._id?.toString();
-    const parentName = await resolveParentAgentName(currentUser.parentAgentId);
+    const ids = linkedAgentIds(currentUser);
+    const targetAgents = ids.length ? ids : [currentUser._id?.toString()];
+    const names = await resolveLinkedAgentNames(ids);
     return {
       $or: [
-        { agentId: targetAgent },
-        { parentAgentId: targetAgent },
-        ...(parentName ? [{ agent: parentName }] : []),
+        { agentId: { $in: targetAgents } },
+        { parentAgentId: { $in: targetAgents } },
+        ...(names.length ? [{ agent: { $in: names } }] : []),
       ],
     };
   }
@@ -239,12 +258,13 @@ export const isOrderVisibleToUser = async (order: any, currentUser?: any): Promi
     );
   }
   if (currentUser.role === 'Assistant') {
-    const targetAgent = currentUser.parentAgentId || currentUser._id?.toString();
-    const parentName = await resolveParentAgentName(currentUser.parentAgentId);
+    const ids = linkedAgentIds(currentUser);
+    const targetAgents = ids.length ? ids : [currentUser._id?.toString()];
+    const names = (await resolveLinkedAgentNames(ids)).map((n) => n.toLowerCase());
     return (
-      order.agentId === targetAgent ||
-      order.parentAgentId === targetAgent ||
-      Boolean(parentName && order.agent?.toLowerCase() === parentName.toLowerCase())
+      targetAgents.includes(order.agentId) ||
+      targetAgents.includes(order.parentAgentId) ||
+      Boolean(order.agent && names.includes(order.agent.toLowerCase()))
     );
   }
   return false;
@@ -267,7 +287,7 @@ export class OrderService {
     if (query.status && query.status !== 'all') {
       const key = String(query.status).trim().toLowerCase();
       const canonical = STATUS_FILTER_MAP[key] || String(query.status).replace(/_/g, ' ').trim();
-      filter.status = { $regex: `^${escapeRegex(canonical)}$`, $options: 'i' };
+      filter.status = { $regex: STATUS_GROUPS[key] || `^${escapeRegex(canonical)}$`, $options: 'i' };
     }
 
     if (query.installerEmail === 'unassigned') {
@@ -357,6 +377,7 @@ export class OrderService {
 
   static async createOrder(rawPayload: any, currentUser?: any) {
     const payload = await enforceOrderOwner(rawPayload, currentUser);
+    if (!isStaff(currentUser)) await assertBusinessDay(payload.dueDate);
     let orderNumber = payload.orderNumber || payload.id;
     if (!orderNumber || !String(orderNumber).startsWith('#')) {
       let isUnique = false;
@@ -421,7 +442,7 @@ export class OrderService {
     if (!(numericTotal >= 0)) throw new AppError('Order total must be zero or more.', 400);
     if (!String(payload.address || '').trim()) throw new AppError('Address is required.', 400);
     // Prepaid / Invoice Later are only for customers the sign company activated (see order.billing.ts).
-    const prepaidAccountId = await assertBillingAllowed(paymentMethod, payload, currentUser);
+    const prepaidAccountId = await assertBillingAllowed(paymentMethod, payload, currentUser, TYPE_ALIASES[payload.type] || payload.type);
 
     let resolvedParentAgentId = payload.parentAgentId || currentUser?.parentAgentId || '';
     if (payload.agentId && !resolvedParentAgentId && /^[0-9a-fA-F]{24}$/.test(String(payload.agentId))) {
@@ -494,7 +515,7 @@ export class OrderService {
       installerName: payload.installerName || '',
       installerEmail: payload.installerEmail || '',
       installerId: payload.installerId || '',
-      photos: normalizePhotos(payload.photos || (payload.imageUrl ? [{ imageUrl: payload.imageUrl, publicId: payload.publicId || '' }] : [])),
+      photos: normalizePhotos(payload.photos || (payload.imageUrl ? [{ imageUrl: payload.imageUrl, publicId: payload.publicId || '' }] : [])).map((p) => ({ ...p, source: 'order' as const })),
       pullList,
       specifications: { ...(payload.specifications || {}), ...geoSpecs, ...(priced?.autoDiscount ? { autoDiscount: priced.autoDiscount } : {}) },
       // The customer who placed it pays for it with their saved cards (see modules/payment).
@@ -550,11 +571,15 @@ export class OrderService {
       const stamp = formatUsDate(new Date());
       if (note) order.notes = [order.notes, `[${stamp}] ${payload.status}: ${note}`].filter(Boolean).join('\n');
       payload = { status: payload.status };
-    } else if (!isStaff(currentUser)) {
+    } else if (currentUser?.role === 'Warehouse manager') {
+      throw new AppError('The warehouse can view orders but not change them.', 403);
+    } else if (isStaff(currentUser)) {
+      const note = assertStaffStatusChange(order, payload);
+      if (note) order.notes = [order.notes, `[${formatUsDate(new Date())}] Completed by ${currentUser?.name || 'staff'}: ${note}`].filter(Boolean).join('\n');
+    } else {
       payload = { ...payload };
       // Ignored (not rejected) so full-object edit forms keep working.
-      for (const k of MONEY_FIELDS) delete payload[k];
-      if (currentUser?.role !== 'Warehouse manager') for (const k of ['installerName', 'installerEmail', 'installerId']) delete payload[k];
+      for (const k of [...MONEY_FIELDS, 'installerName', 'installerEmail', 'installerId']) delete payload[k];
       if (REQUESTER_ROLES.includes(currentUser?.role) && payload.status && !['Cancelled', 'Canceled'].includes(payload.status)) {
         throw new AppError('You can only cancel an order. Contact the sign company for other changes.', 403);
       }
@@ -610,6 +635,15 @@ export class OrderService {
         type: 'order',
         referenceId: order.orderNumber,
       });
+      if (order.status === WEATHER_DELAY && order.agentId) {
+        await NotificationService.safeNotify({
+          recipientUserId: String(order.agentId),
+          title: `Weather Delay (${order.orderNumber})`,
+          message: `${order.type} at ${order.address} could not be completed today because of the weather. It stays on the schedule and we will update you.`,
+          type: 'order',
+          referenceId: order.orderNumber,
+        });
+      }
     }
     return { ...formatOrder(order.toObject()), nextStatuses: nextStatuses(order, currentUser), canReschedule: canRescheduleFor(order, currentUser, await getReschedulePolicy()) };
   }
@@ -628,7 +662,7 @@ export class OrderService {
       order.installerName = '';
       order.installerEmail = '';
       order.installerId = '';
-      if (/^assigned/i.test(order.status)) order.status = order.designApproval?.productionCompletedAt ? READY_TO_INSTALL : pendingStatusFor(order.type);
+      if (/^(assigned|scheduled)/i.test(order.status)) order.status = order.designApproval?.productionCompletedAt ? READY_TO_INSTALL : pendingStatusFor(order.type);
       await order.save();
       return { id: order.orderNumber, status: order.status, installerName: '' };
     }

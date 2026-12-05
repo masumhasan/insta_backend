@@ -96,7 +96,7 @@ export const getServiceItems = asyncHandler(async (req: Request, res: Response) 
   const type = (req.query.type as string) || (req.params.type as string) || 'service';
   // The full announcement list (every audience and date window) is for staff; others read /announcements/active.
   if (type === 'announcement' && !isStaff((req as any).user)) throw new AppError('Access forbidden.', 403);
-  const data = await CatalogService.getServiceItems(type);
+  const data = await CatalogService.getServiceItems(type, (req as any).user);
   return ApiResponse.success(res, 200, `${type} items retrieved successfully`, data);
 });
 
