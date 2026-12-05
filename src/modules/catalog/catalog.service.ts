@@ -10,6 +10,7 @@ import { normaliseItemOptions } from './catalog.addons';
 import { shapeAcademyTopics } from './catalog.academy';
 import { byDisplayOrder, cleanDisplayOrder } from './catalog.order';
 import { assertInstallerRate } from './catalog.installerRates';
+import { cascadeRename } from './catalog.rename';
 import { assertPrintTemplate } from './catalog.printTemplates';
 import { assertPostType } from '../inventory/inventory.postTypes';
 
@@ -380,6 +381,7 @@ export class CatalogService {
       await assertInstallerRate({ options: data.options ?? existing.options, price: data.price ?? existing.price }, id);
     }
     const item = await ServiceItem.findByIdAndUpdate(id, data, { new: true });
+    if (typeof data.name === 'string') await cascadeRename(existing.type, existing.name, data.name);
     return {
       id: item!._id.toString(),
       name: item!.name,
