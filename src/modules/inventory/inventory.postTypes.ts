@@ -70,6 +70,8 @@ export function assertPostType(data: { name?: unknown; options?: any }) {
   const layout = String(data.options?.layout ?? '').trim();
   if (!(POST_LAYOUTS as readonly string[]).includes(layout)) throw new AppError(`Choose a Sign Visualizer layout: ${POST_LAYOUTS.join(', ')}.`, 400);
   if (!String(data.name ?? '').trim()) throw new AppError('Post type name is required.', 400);
+  const replaces = data.options?.replaces;
+  if (replaces && !(POST_LAYOUTS as readonly string[]).includes(replaces)) throw new AppError('Unknown built-in post type.', 400);
 }
 
 /** Normalises the post type chosen on a Sign post (stored in `visualizerLayout`); '' clears it, an unknown name is a 400. */

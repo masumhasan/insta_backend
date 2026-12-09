@@ -10,8 +10,10 @@ import {
   adjustStock,
   importInventoryCsv,
   getReturns,
+  getExpectedReturns,
   createReturn,
   processQueueItem,
+  reverseQueueDecision,
   getInventoryQr,
   getInventoryQrSvg,
   getInventoryLabelPdf,
@@ -28,8 +30,11 @@ const fieldTeam = authorizeRoles(...STAFF_ROLES, 'Warehouse manager', 'Installer
 router.use(authenticate);
 router.get('/', getInventory);
 router.get('/returns', fieldTeam, getReturns);
+router.get('/returns/expected', fieldTeam, getExpectedReturns);
 router.post('/returns', fieldTeam, createReturn);
 router.patch('/returns/:id', stockWriters, processQueueItem);
+// Only the platform Admin (also while acting as a Sign Company) can undo a queue decision made in error.
+router.post('/returns/:id/reverse', (req: AuthRequest, res, next) => (req.impersonatedBy ? next() : authorizeRoles('Admin')(req, res, next)), reverseQueueDecision);
 router.post('/import-csv', stockWriters, importInventoryCsv);
 router.post('/', stockWriters, createInventoryItem);
 router.get('/:id', getInventoryItem);

@@ -15,7 +15,8 @@ const cleanList = (raw: unknown) => Array.from(new Set((Array.isArray(raw) ? raw
 /**
  * Staff-only links on a profile (caller has already passed assertCanManage):
  * - `agentIds` (assistants): the agents/offices the assistant works for; the first is the main one (`parentAgentId`);
- * - `officeServices` (agents): the order types the office pays for when it pays for this agent; empty = all of them.
+ * - `officeServices` (agents, and offices as the default for their agents): the order types the office pays for when it
+ *   pays for the agent; empty = all of them (an agent with an empty list follows the office's list).
  */
 export async function applyLinks(user: any, payload: any) {
   if (payload.agentIds !== undefined) {
@@ -28,7 +29,8 @@ export async function applyLinks(user: any, payload: any) {
     user.linkedAgentIds = ids;
   }
   if (payload.officeServices !== undefined) {
-    if (user.role !== 'Agent') throw new AppError('Only agents have services paid by the office.', 400);
+    // An office's list is the default for its agents; an agent's own list (when not empty) replaces it.
+    if (!['Agent', 'Team Lead', 'Office Manager'].includes(user.role)) throw new AppError('Only agents and offices have services paid by the office.', 400);
     const types = cleanList(payload.officeServices);
     if (types.some((t) => !SERVICE_TYPES.includes(t))) throw new AppError(`Services must be from: ${SERVICE_TYPES.join(', ')}.`, 400);
     user.officeServices = types;

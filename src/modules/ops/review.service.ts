@@ -120,9 +120,11 @@ export class ReviewService {
     return doc ? format(doc) : null;
   }
 
-  /** Agent self-service: one review per Agent. Saving always sends it back to "Hidden" until staff publish it. */
-  static async saveMine(user: { _id: any; name?: string }, payload: any) {
+  /** Agent / Office self-service: one review per user. Saving always sends it back to "Hidden" until staff publish it. */
+  static async saveMine(user: { _id: any; name?: string; role?: string }, payload: any) {
     const p = payload || {};
+    // Offices (Team Lead / Office Manager) show their full logo; Agents keep the round photo.
+    const reviewerType = user.role === 'Team Lead' || user.role === 'Office Manager' ? 'office' : 'agent';
     const data = await clean(
       {
         reviewerName: p.reviewerName,
@@ -140,14 +142,14 @@ export class ReviewService {
     const existing = await Review.findOne({ submittedBy: user._id });
     if (existing) {
       const previousPublicId = existing.publicId;
-      existing.set({ ...data, reviewerType: 'agent', published: false });
+      existing.set({ ...data, reviewerType, published: false });
       await existing.save();
       if (data.publicId !== undefined) await cleanupReplacedAsset(previousPublicId, data.publicId);
       return format(existing.toObject());
     }
     const doc = await Review.create({
       ...data,
-      reviewerType: 'agent',
+      reviewerType,
       published: false,
       taggedUser: user._id,
       submittedBy: user._id,

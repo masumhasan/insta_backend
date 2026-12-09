@@ -25,6 +25,7 @@ import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middlew
 import { getOrderNotes, addOrderNote } from './order.notes';
 import { addExtraCharge } from './order.extraCharge';
 import { deleteOrder } from './order.delete';
+import { transferInstalledOrders } from './order.transfer';
 import { markProductionComplete, respondDesignApproval, uploadDesignProof } from './order.designApproval.controller';
 
 const router = Router();
@@ -37,6 +38,8 @@ router.get('/pricing', getPricing);
 router.get('/coupon-preview', previewCoupon);
 router.get('/revenue', authorizeRoles('Admin', 'Sign company', 'Office Manager'), getRevenue);
 router.post('/import-csv', authorizeRoles('Admin', 'Sign company', 'Office Manager'), importCsvOrders);
+// Move installed properties between offices / agents (staff only; see order.transfer.ts).
+router.post('/transfer-ownership', authorizeRoles(...STAFF_ROLES), transferInstalledOrders);
 router.post('/', createOrder);
 router.get('/:id', getOrderById);
 router.patch('/:id', updateOrder);

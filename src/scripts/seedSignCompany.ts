@@ -158,7 +158,7 @@ async function seedSignCompany() {
       totalAmount: 55,
       subtotal: 55,
       paymentStatus: 'Paid',
-      status: 'Assigned Up',
+      status: 'Scheduled Up',
       installerName: 'Alex Installer',
       installerEmail: 'alex.installer@instapost.com',
       specifications: {

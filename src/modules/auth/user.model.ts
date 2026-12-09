@@ -67,6 +67,9 @@ export interface IUserDocument extends Document {
     state?: string;
     zipCode?: string;
     submittedAt?: string;
+    decidedAt?: string;
+    decidedBy?: string;
+    reason?: string;
   };
   crm?: Record<string, any>;
   lastContactDate?: string;

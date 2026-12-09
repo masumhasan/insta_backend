@@ -7,7 +7,12 @@ export function normalizePhotos(photos: any[] = []) {
     .map((p) =>
       typeof p === 'string'
         ? { imageUrl: p, publicId: '' }
-        : { imageUrl: p?.imageUrl || '', publicId: p?.publicId || '', ...(p?.source ? { source: p.source as 'order' | 'field' } : {}) }
+        : {
+            imageUrl: p?.imageUrl || '',
+            publicId: p?.publicId || '',
+            ...(p?.source ? { source: p.source as 'order' | 'field' } : {}),
+            ...(p?.category ? { category: String(p.category), name: String(p.name || ''), uploadedBy: String(p.uploadedBy || ''), uploadedAt: String(p.uploadedAt || '') } : {}),
+          }
     )
     .filter((p) => Boolean(p.imageUrl));
 }

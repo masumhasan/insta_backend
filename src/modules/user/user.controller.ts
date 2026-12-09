@@ -43,6 +43,11 @@ export const requestTeamLead = asyncHandler(async (req: Request, res: Response) 
   return ApiResponse.success(res, 200, 'Team lead application submitted', result);
 });
 
+export const decideTeamLead = asyncHandler(async (req: Request, res: Response) => {
+  const result = await UserService.decideTeamLead(req.params.id as string, req.body || {}, actorOf(req));
+  return ApiResponse.success(res, 200, 'Team lead application updated', result);
+});
+
 export const getMyAgents = asyncHandler(async (req: Request, res: Response) => {
   return ApiResponse.success(res, 200, 'Linked agents retrieved', await UserService.getLinkedAgents(actorOf(req)));
 });

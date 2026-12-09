@@ -1,11 +1,17 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { stampStatusDates } from './order.dates';
+import { pendingStatusFor, scheduledStatusFor } from './order.workflow';
 
 export interface IOrderPhoto {
   imageUrl: string;
   publicId: string;
   /** 'order' = the customer's property overview photo from the order form; 'field' = proof uploaded by staff/technician. */
   source?: 'order' | 'field';
+  /** Photo tag chosen at upload ("Installed Sign", "Lockbox / Gate", ...), file name and who/when uploaded it. */
+  category?: string;
+  name?: string;
+  uploadedBy?: string;
+  uploadedAt?: string;
 }
 
 /** Customer approval of custom printed pieces (see order.designApproval.ts). Absent on orders that need none. */
@@ -81,8 +87,19 @@ export interface IOrderDocument extends Document {
     location: string;
     checked: boolean;
     instruction: string;
+    /** Sign posts only: the hardware to check (Top Cap, End Caps...) with missing / replacement cost flags. */
+    hardware?: { name: string; qty: number; checked: boolean; missing: boolean; cost: number; reason: string }[];
     imageUrl?: string;
     publicId?: string;
+    /** Checklist layout (order.checklist.ts): what kind of line it is, the card it sits under, and its condition / fee when recovered. */
+    kind?: string;
+    group?: string;
+    groupImage?: string;
+    groupNote?: string;
+    note?: string;
+    condition?: string;
+    cost?: number;
+    unitCode?: string;
   }[];
   specifications?: any;
   refunds?: {
@@ -132,6 +149,10 @@ const orderPhotoSchema = new Schema<IOrderPhoto>(
     imageUrl: { type: String, required: true },
     publicId: { type: String, default: '' },
     source: { type: String, enum: ['order', 'field'] },
+    category: { type: String, default: '' },
+    name: { type: String, default: '' },
+    uploadedBy: { type: String, default: '' },
+    uploadedAt: { type: String, default: '' },
   },
   { _id: false }
 );
@@ -184,8 +205,17 @@ const orderSchema = new Schema<IOrderDocument>(
         location: { type: String },
         checked: { type: Boolean, default: false },
         instruction: { type: String, default: '' },
+        hardware: { type: Schema.Types.Mixed, default: [] },
         imageUrl: { type: String, default: '' },
         publicId: { type: String, default: '' },
+        kind: { type: String, default: '' },
+        group: { type: String, default: '' },
+        groupImage: { type: String, default: '' },
+        groupNote: { type: String, default: '' },
+        note: { type: String, default: '' },
+        condition: { type: String, default: '' },
+        cost: { type: Number, default: 0 },
+        unitCode: { type: String, default: '' },
       },
     ],
     specifications: { type: Schema.Types.Mixed, default: {} },
@@ -223,21 +253,18 @@ orderSchema.pre('save', async function (next) {
       return next();
     }
 
-    // Automatic status progression (an explicit status change always wins).
+    // Automatic status progression (an explicit status change always wins). "Scheduled" means a technician is selected;
+    // an appointment time on its own no longer changes the status.
     if (!this.isModified('status')) {
       const cur = String(this.status || '');
-      const suffix = /^removal$/i.test(this.type) ? ' Down' : /^(media services|other services)$/i.test(this.type) ? '' : ' Up';
       const hasInstaller = !!String(this.installerName || '').trim();
-      const hasSchedule = !!String(this.appointmentTime || '').trim();
       const isHold = /^(on hold|waiting on payment)$/i.test(cur);
-      const isEarly = /^(pending|scheduled|ready to install)/i.test(cur);
+      const isEarly = /^(pending|scheduled|assigned|ready to install)/i.test(cur);
       if (isHold && this.isModified('paymentStatus') && this.paymentStatus === 'Paid') {
-        // Payment processed → release the hold into the right stage of the pipeline.
-        this.status = hasInstaller ? `Assigned${suffix}` : hasSchedule ? `Scheduled${suffix}` : `Pending${suffix}`;
+        // Payment processed -> release the hold into the right stage of the pipeline.
+        this.status = hasInstaller ? scheduledStatusFor(this.type) : pendingStatusFor(this.type);
       } else if (isEarly && this.isModified('installerName') && hasInstaller) {
-        this.status = `Assigned${suffix}`;
-      } else if (/^pending/i.test(cur) && this.isModified('appointmentTime') && hasSchedule) {
-        this.status = `Scheduled${suffix}`;
+        this.status = scheduledStatusFor(this.type);
       }
     }
 
@@ -253,8 +280,10 @@ orderSchema.pre('save', async function (next) {
       const prevDoc = await mongoose.model('Order').findById(this._id).select('status').lean<{ status?: string }>();
       const prev = String(prevDoc?.status || '');
       if (/^cancelled$/i.test(cur)) add('cancelled');
-      else if (/^scheduled/i.test(cur)) add('scheduled');
-      else if (/^assigned/i.test(cur)) add('confirmed');
+      else if (/^scheduled/i.test(cur)) {
+        add('scheduled');
+        add('confirmed'); // dashboard "confirmed": a technician is booked
+      }
       if (/^(scheduled|assigned)/i.test(prev) && /^pending/i.test(cur)) add('schedule_cancelled');
     } else if (/^(scheduled|assigned)/i.test(cur)) {
       add('rescheduled');

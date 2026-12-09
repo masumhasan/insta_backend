@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import type { AuthRequest } from '../../middlewares/auth.middleware';
 import { Order } from './order.model';
 import { ClientInvoice, TechnicianInvoice } from '../invoice/invoice.model';
 import { recalculateTechTotals } from '../invoice/technicianInvoice.service';
@@ -14,6 +15,9 @@ import { asyncHandler } from '../../utils/asyncHandler';
  * prepaid deduction) is still on it, or when it sits on a paid technician invoice: refund / cancel those instead.
  */
 export const deleteOrder = asyncHandler(async (req: Request, res: Response) => {
+  // A Sign company cannot delete orders in its own portal; only an Admin, including an Admin acting as that Sign company.
+  const { user, impersonatedBy } = req as AuthRequest;
+  if (user?.role === 'Sign company' && !impersonatedBy) throw new AppError('Orders can only be deleted by an Admin.', 403);
   const id = String(req.params.id);
   const order: any = await Order.findOne({ $or: [{ _id: /^[0-9a-fA-F]{24}$/.test(id) ? id : null }, { orderNumber: id }] });
   if (!order) throw new AppError('Order not found.', 404);

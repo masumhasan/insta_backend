@@ -67,7 +67,7 @@ export async function runDesignChecks(call: Call, check: Check, who: Record<stri
   if (installer) {
     await call({ who: 'Admin', method: 'PATCH', path: `${path}/assign`, body: assign, expect: 200, note: 'installer once Ready to Install' });
     saved = await Order.findById(id).lean();
-    check(saved?.status === 'Assigned Up', `assigning after Ready to Install moves the order to Assigned Up (got ${saved?.status})`);
+    check(saved?.status === 'Scheduled Up', `assigning after Ready to Install moves the order to Scheduled Up (got ${saved?.status})`);
   }
 }
 

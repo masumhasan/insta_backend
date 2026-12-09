@@ -18,6 +18,7 @@ export interface IGetUsersQuery {
   status?: string;
   parentAgentId?: string;
   officeId?: string;
+  teamLeadStatus?: string;
   page?: string | number;
   limit?: string | number;
 }
@@ -45,6 +46,8 @@ export class UserService {
     }
     // The agents moved into one office (office profile).
     if (query.officeId) filter.officeId = String(query.officeId);
+    // Staff list of agents waiting for Team Lead approval (Approvals screen).
+    if (query.teamLeadStatus && isStaff(actor)) filter['teamLeadApplication.status'] = String(query.teamLeadStatus);
 
     if (query.status === 'pending_approval' || query.status === 'pending') {
       filter.status = { $in: ['pending_approval', 'pending', 'Pending'] };
@@ -343,6 +346,10 @@ export class UserService {
     if (!user) throw new AppError('User not found.', 404);
 
     user.status = payload.approved ? 'active' : 'rejected';
+    // The Approve dialog used to send "Credit Card" / "Invoice Later"; stored values are credit_card / invoice_later.
+    const pref = String(payload.paymentMethodPreference || '').trim().toLowerCase().replace(/\s+/g, '_');
+    if (!['credit_card', 'invoice_later', ''].includes(pref)) throw new AppError('Payment preference must be credit_card or invoice_later.', 400);
+    payload.paymentMethodPreference = (pref || undefined) as 'credit_card' | 'invoice_later' | undefined;
     if (payload.approved && payload.paymentMethodPreference) {
       user.paymentMethodPreference = payload.paymentMethodPreference;
     }
@@ -370,6 +377,8 @@ export class UserService {
   static async requestTeamLead(id: string, payload: any) {
     const user = await User.findById(id);
     if (!user) throw new AppError('User not found.', 404);
+    if (user.role !== 'Agent') throw new AppError('Only agents can apply to become a Team Lead.', 400);
+    if (user.teamLeadApplication?.status === 'pending') throw new AppError('Your application is already waiting for review.', 409);
 
     user.teamLeadApplication = {
       status: 'pending',
@@ -393,6 +402,41 @@ export class UserService {
     });
 
     return user.teamLeadApplication;
+  }
+
+  /**
+   * Staff approve or reject an agent's Team Lead application. Approving only changes the role: the account, its orders,
+   * assistants, prepaid balance and notes stay as they are. The applicant is notified either way.
+   */
+  static async decideTeamLead(id: string, payload: { approved?: boolean; reason?: string }, actor?: any) {
+    const user = await User.findById(id);
+    if (!user) throw new AppError('User not found.', 404);
+    if (user.teamLeadApplication?.status !== 'pending') throw new AppError('This person has no pending Team Lead application.', 400);
+    const approved = payload.approved === true || String(payload.approved) === 'true';
+    const reason = String(payload.reason || '').trim().slice(0, 300);
+    user.teamLeadApplication = {
+      ...user.teamLeadApplication,
+      status: approved ? 'approved' : 'rejected',
+      decidedAt: new Date().toISOString(),
+      decidedBy: actor?.name || 'Staff',
+      ...(reason && !approved ? { reason } : {}),
+    };
+    if (approved) user.role = 'Team Lead';
+    user.markModified('teamLeadApplication');
+    await user.save();
+
+    await NotificationService.createNotification({
+      recipientUserId: user._id.toString(),
+      recipientEmail: user.email,
+      recipientRole: approved ? 'Team Lead' : user.role,
+      title: approved ? 'Team Lead Application Approved' : 'Team Lead Application Declined',
+      message: approved
+        ? 'Your Team Lead application was approved. Sign in to the Team Lead portal to continue.'
+        : `Your Team Lead application was declined.${reason ? ` ${reason}` : ''}`,
+      type: 'team_lead',
+      referenceId: user._id.toString(),
+    });
+    return { id: user._id.toString(), role: user.role, teamLeadApplication: user.teamLeadApplication };
   }
 
   static async addCrmNote(id: string, payload: { text: string; author?: string; initials?: string; mentions?: string[] }, actor?: any) {

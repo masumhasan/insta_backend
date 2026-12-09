@@ -7,6 +7,7 @@ import { buildInvoicePdfBuffer, type IPdfLine } from './invoice.pdf';
 import { Counter, nextSequence } from '../inventory/counter.model';
 import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
 import { invoiceBalance, parseRecordPayment } from './clientInvoice.payments';
+import { invoiceBreakdown, ordersForInvoices } from './clientInvoice.lines';
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
@@ -61,7 +62,7 @@ const nextInvoiceNo = async () => {
   return `INV-${await nextSequence('client-invoice')}`;
 };
 
-export const formatClientInvoice = (doc: any) => ({
+export const formatClientInvoice = (doc: any, order: any | null = null) => ({
   id: doc._id.toString(),
   _id: doc._id.toString(),
   invoiceNo: doc.invoiceNo,
@@ -81,12 +82,15 @@ export const formatClientInvoice = (doc: any) => ({
   paymentDate: doc.paymentDate || '',
   paymentReference: doc.paymentReference || '',
   notes: doc.notes || '',
-  lineItems: Array.isArray(doc.lineItems) ? doc.lineItems : [],
+  ...invoiceBreakdown(doc, order),
   refunds: Array.isArray(doc.refunds) ? doc.refunds : [],
   payments: Array.isArray(doc.payments) ? doc.payments : [],
   ...invoiceBalance(doc),
   createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : undefined,
 });
+
+/** formatClientInvoice for one invoice, with the order behind it loaded for the services / fees split. */
+const formatWithOrder = async (doc: any) => formatClientInvoice(doc, (await ordersForInvoices([doc])).get(String(doc.orderId)) || null);
 
 export class ClientInvoiceService {
   static async getInvoices(query: { status?: string; searchQuery?: string; page?: any; limit?: any; sortBy?: string; sortOrder?: string }, currentUser?: any) {
@@ -140,9 +144,10 @@ export class ClientInvoiceService {
       ]),
     ]);
     const money = (n: unknown) => Number((Number(n) || 0).toFixed(2));
+    const orders = await ordersForInvoices(docs);
 
     return {
-      invoices: docs.map(formatClientInvoice),
+      invoices: docs.map((d) => formatClientInvoice(d, orders.get(String(d.orderId)) || null)),
       meta: {
         page,
         limit,
@@ -156,7 +161,7 @@ export class ClientInvoiceService {
   static async getInvoiceById(id: string, user?: any) {
     const doc = await findClientInvoiceOrThrow(id);
     await assertInvoiceVisible(doc, user);
-    return formatClientInvoice(doc.toObject());
+    return formatWithOrder(doc.toObject());
   }
 
   static async createInvoice(payload: any) {
@@ -187,7 +192,7 @@ export class ClientInvoiceService {
       lineItems,
       refunds: Array.isArray(payload.refunds) ? payload.refunds : [],
     });
-    return formatClientInvoice(doc.toObject());
+    return formatWithOrder(doc.toObject());
   }
 
   static async syncFromOrder(order: any) {
@@ -264,7 +269,7 @@ export class ClientInvoiceService {
     });
 
     const fresh = await ClientInvoice.findById(doc._id).lean();
-    return formatClientInvoice(fresh);
+    return formatWithOrder(fresh);
   }
 
   static async refundInvoice(id: string, payload: { type: 'full' | 'partial'; amount: number; reason?: string }) {
@@ -307,7 +312,7 @@ export class ClientInvoiceService {
       referenceId: doc.invoiceNo,
     });
 
-    return formatClientInvoice(doc.toObject());
+    return formatWithOrder(doc.toObject());
   }
 
   static async generatePdf(id: string, user?: any): Promise<{ filename: string; buffer: Buffer }> {
@@ -315,6 +320,7 @@ export class ClientInvoiceService {
     await assertInvoiceVisible(doc, user);
     const inv: IClientInvoiceDocument = doc;
     const refundedTotal = (inv.refunds || []).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const breakdown = invoiceBreakdown(inv, (await ordersForInvoices([inv])).get(String(inv.orderId)) || null);
 
     const lines: IPdfLine[] = [
       { text: `Invoice Number: ${inv.invoiceNo}`, bold: true, size: 11 },
@@ -327,14 +333,16 @@ export class ClientInvoiceService {
       { text: `${inv.clientName}${inv.clientEmail ? ` (${inv.clientEmail})` : ''}` },
       { text: `Property / Address: ${inv.address || 'N/A'}` },
       { text: '' },
-      { text: 'LINE ITEMS', bold: true, size: 11 },
-      ...(inv.lineItems || []).map((li) => ({
+      { text: 'SERVICES', bold: true, size: 11 },
+      ...breakdown.lineItems.map((li) => ({
         text: `  - ${li.label}   x${li.quantity}   @ $${Number(li.unitPrice).toFixed(2)}   = $${Number(li.total).toFixed(2)}`,
       })),
       { text: '' },
-      { text: `Subtotal: $${Number(inv.subtotal || inv.price).toFixed(2)}` },
-      { text: `Discount: -$${Number(inv.discountAmount || 0).toFixed(2)}` },
-      { text: `Tax: $${Number(inv.taxAmount || 0).toFixed(2)}` },
+      { text: 'FEES, TAXES & DISCOUNTS', bold: true, size: 11 },
+      ...(breakdown.feeLines.length
+        ? breakdown.feeLines.map((f) => ({ text: `  - ${f.label}: ${f.amount < 0 ? '-' : ''}$${Math.abs(f.amount).toFixed(2)}` }))
+        : [{ text: '  - None' }]),
+      { text: '' },
       { text: `TOTAL AMOUNT: $${Number(inv.price).toFixed(2)}`, bold: true, size: 12 },
       ...((inv.payments || []).length
         ? [

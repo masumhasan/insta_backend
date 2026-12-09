@@ -9,18 +9,20 @@ import { assertNoBase64 } from '../../utils/imageGuard';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { priceCustomerOrder } from './order.pricing';
 import { legacyPostKeys, priceInstallExtras, resolvePostSetups } from './order.postSetups';
-import { assertFieldStatusChange, assertStaffStatusChange, WEATHER_DELAY, assignedStatusFor, isFieldUser, nextStatuses, pendingStatusFor, assertDispatchAllowed, READY_TO_INSTALL } from './order.workflow';
+import { assertFieldStatusChange, assertStaffStatusChange, WEATHER_DELAY, scheduledStatusFor, normalizeStatus, isFieldUser, nextStatuses, pendingStatusFor, assertDispatchAllowed, READY_TO_INSTALL } from './order.workflow';
 import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignApproval, notifyDesignRequested } from './order.designApproval';
 import { Coupon } from '../catalog/coupon.model';
 import { canRescheduleFor, computeDaysInField } from './order.dates';
 import { getReschedulePolicy } from './order.reschedulePolicy';
 import { assertBusinessDay } from './order.businessDays';
 import { renewalsForOrder } from './order.renewal';
-import { listOrders } from './order.query';
+import { listOrders, fieldVisibleClause, fieldLastDay } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
 import { prepareMediaOrder } from './order.mediaBooking';
 import { priceOtherServices } from './order.otherServices';
 import { assertBillingAllowed } from './order.billing';
+import { withPullBarcodes } from './order.pullBarcodes';
+import { withChecklists } from './order.checklist';
 import { linkedAgentIds } from '../user/user.links';
 import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
 
@@ -50,12 +52,24 @@ export interface IGetOrdersQuery {
 }
 
 /**
- * Grouped status filters. "pending" = every open order still to be processed (unscheduled and scheduled together);
- * "scheduled" = a technician is assigned and the job has not been done yet.
+ * Grouped status filters (the order list shows these instead of every single status):
+ * - open:      everything still to be done (all groups below except completed and cancelled); the list opens on this.
+ * - pending:   new orders with no technician yet (Pending / Pending Up / Pending Down, plus print and production steps).
+ * - scheduled: a technician is selected and the job is not done yet (Scheduled / Scheduled Up / Scheduled Down).
+ * - on_hold:   paused: On Hold, Waiting on Payment, Delayed by Weather.
+ * - completed: field work finished (Installed, Removed, Completed) or delivered.
+ * - cancelled.
+ * "Assigned ..." is the old name of "Scheduled ..." and is still matched for orders saved before the rename.
  */
+const DONE = 'installed|removed|completed|delivered|added to inventory';
 const STATUS_GROUPS: Record<string, string> = {
-  pending: '^(pending|scheduled|assigned)( up| down)?$|^ready to install$',
+  open: `^(?!(${DONE}|cancell?ed)$)`,
+  pending: '^(pending( up| down)?|ready to install|in production|processing|ready)$',
   scheduled: '^(scheduled|assigned)( up| down)?$',
+  on_hold: '^(on hold|waiting on payment|delayed by weather)$',
+  completed: `^(${DONE})$`,
+  cancelled: '^cancell?ed$',
+  canceled: '^cancell?ed$',
 };
 
 const STATUS_FILTER_MAP: Record<string, string> = {
@@ -185,7 +199,7 @@ const formatOrder = (o: any) => ({
   appointmentTime: o.appointmentTime || '',
   onsiteDuration: o.onsiteDuration || 60,
   notes: o.notes || '',
-  status: o.status || 'Pending Up',
+  status: normalizeStatus(o.status) || 'Pending Up', // legacy "Assigned ..." reads as Scheduled
   installerName: o.installerName || '',
   installerEmail: o.installerEmail || '',
   installerId: o.installerId || '',
@@ -344,10 +358,12 @@ export class OrderService {
 
     // Sorting and the startDate/endDate range (on the order, due or completed date) live in order.query.ts.
     const reschedulePolicy = await getReschedulePolicy();
-    const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit);
+    const fieldWindow = ['Installer', 'Photographer'].includes(currentUser?.role) ? fieldVisibleClause(fieldLastDay(reschedulePolicy.timezone)) : null;
+    const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, fieldWindow);
 
+    const formatted = await withPullBarcodes(await withChecklists(orders.map((o: any) => formatOrder(o))));
     return {
-      orders: orders.map((o: any) => ({ ...formatOrder(o), nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) })),
+      orders: orders.map((o: any, i: number) => ({ ...formatted[i], nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) })),
       meta: {
         page,
         limit,
@@ -367,7 +383,7 @@ export class OrderService {
       throw new AppError('Access forbidden for this order.', 403);
     }
     return {
-      ...formatOrder(order),
+      ...(await withPullBarcodes(await withChecklists([formatOrder(order)])))[0],
       nextStatuses: nextStatuses(order, currentUser),
       canReschedule: canRescheduleFor(order, currentUser, await getReschedulePolicy()),
       renewals: await renewalsForOrder(order),
@@ -464,9 +480,14 @@ export class OrderService {
       }
     }
 
+    // A technician is required before an order can be Scheduled (any order type).
+    if (/^(scheduled|assigned)/i.test(String(payload.status || '')) && !String(payload.installerName || '').trim()) {
+      throw new AppError('Select a technician to schedule this order.', 400);
+    }
+
     // Custom printed pieces wait for the customer's design approval (order.designApproval.ts); no dispatch before that.
     const designApproval = hasCustomItems(payload.specifications) ? newDesignApproval(currentUser) : undefined;
-    if (designApproval && (String(payload.installerName || '').trim() || /^assigned/i.test(String(payload.status || '')))) {
+    if (designApproval && (String(payload.installerName || '').trim() || /^(assigned|scheduled)/i.test(String(payload.status || '')))) {
       throw new AppError('An order with custom pieces cannot get an installer until its design is approved and it is Ready to Install.', 409);
     }
 
@@ -516,7 +537,8 @@ export class OrderService {
       installerEmail: payload.installerEmail || '',
       installerId: payload.installerId || '',
       photos: normalizePhotos(payload.photos || (payload.imageUrl ? [{ imageUrl: payload.imageUrl, publicId: payload.publicId || '' }] : [])).map((p) => ({ ...p, source: 'order' as const })),
-      pullList,
+      // The Checklist tab is built from what was ordered (order.checklist.ts), so every duty is on the order from the start.
+      pullList: (await withChecklists([{ type: TYPE_ALIASES[payload.type] || payload.type || 'Installation', specifications: payload.specifications, pullList }]))[0].pullList as any,
       specifications: { ...(payload.specifications || {}), ...geoSpecs, ...(priced?.autoDiscount ? { autoDiscount: priced.autoDiscount } : {}) },
       // The customer who placed it pays for it with their saved cards (see modules/payment).
       ...(staffOrder || !currentUser?._id ? {} : { payment: { payerId: String(currentUser._id) } }),
@@ -621,7 +643,7 @@ export class OrderService {
 
     await order.save();
     if (payload.status && payload.status !== prevStatus) await syncInstallFromRemoval(order);
-    // A finished field step earns the installer their per-service payout (Settings > Technician Charge).
+    // A finished field step earns the installer their per-service payout (Settings > Installer Charge).
     if (payload.status && payload.status !== prevStatus && ['Installed', 'Removed', 'Completed'].includes(order.status)) {
       const { recordTechnicianPayout } = await import('../invoice/technicianPayout.service');
       await recordTechnicianPayout(order.toObject());
@@ -674,7 +696,7 @@ export class OrderService {
     order.installerId = installer.id || '';
 
     // By type, not by the old status text, so orders created with the wrong direction still reach the field workflow.
-    order.status = assignedStatusFor(order.type);
+    order.status = scheduledStatusFor(order.type);
 
     await order.save();
     const { NotificationService } = await import('../notification/notification.service');
@@ -692,7 +714,7 @@ export class OrderService {
 
   static addPhoto = (
     id: string,
-    input: { fileBuffer?: Buffer; imageUrl?: string; photoUrl?: string; publicId?: string }
+    input: { fileBuffer?: Buffer; imageUrl?: string; photoUrl?: string; publicId?: string; category?: string; name?: string; uploadedBy?: string }
   ) => OrderMediaService.addPhoto(id, input);
 
   static removePhoto = (id: string, target: { publicId?: string; imageUrl?: string }) =>

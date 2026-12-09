@@ -21,23 +21,23 @@ export const SCENARIOS: Scenario[] = [
   { n: 9001, type: 'Installation', status: 'Waiting on Payment', subtotal: 45, invoice: true, pay: 'Unpaid', days: 0 },
   { n: 9002, type: 'Installation', status: 'Pending Up', subtotal: 60, days: 1, notes: 'Install the sign near the front walkway.' },
   { n: 9003, type: 'Installation', status: 'Scheduled Up', subtotal: 65, days: 2, scheduled: 2, rush: true, installer: 0, pull: 'ready' },
-  { n: 9004, type: 'Installation', status: 'Assigned Up', subtotal: 60, days: 3, scheduled: 1, installer: 1, pull: 'partial' },
+  { n: 9004, type: 'Installation', status: 'Scheduled Up', subtotal: 60, days: 3, scheduled: 1, installer: 1, pull: 'partial' },
   { n: 9005, type: 'Installation', status: 'Installed', subtotal: 75, days: 9, installer: 0, photos: true, pull: 'ready', discount: 10 },
   { n: 9006, type: 'Installation', status: 'On Hold', subtotal: 45, days: 4, notes: 'Waiting on HOA approval.' },
   { n: 9007, type: 'Installation', status: 'Delayed by Weather', subtotal: 60, days: 5, scheduled: 1, installer: 1, pull: 'verified', notes: 'Delayed by Weather: storm front, rebook for tomorrow.' },
   { n: 9008, type: 'Installation', status: 'Cancelled', subtotal: 45, days: 12, invoice: true, pay: 'Refunded', refund: 'full', notes: 'Listing withdrawn by the seller.' },
   { n: 9009, type: 'Installation', status: 'Pending Up', subtotal: 55, days: 1, invoice: true, pay: 'Unpaid', dueRequest: true },
-  { n: 9010, type: 'Installation', status: 'Assigned Up', subtotal: 70, days: 2, scheduled: 3, installer: 2, assistant: true, pull: 'open' },
+  { n: 9010, type: 'Installation', status: 'Scheduled Up', subtotal: 70, days: 2, scheduled: 3, installer: 2, assistant: true, pull: 'open' },
   { n: 9011, type: 'Installation', status: 'Installed', subtotal: 60, days: 15, installer: 1, photos: true, agent: 2, pull: 'ready' },
   { n: 9012, type: 'Installation', status: 'Pending Up', subtotal: 50, days: 0, agent: 1, by: 'teamlead' },
   // Removal
   { n: 9013, type: 'Removal', status: 'Pending Down', subtotal: 25, days: 1, agent: 1 },
   { n: 9014, type: 'Removal', status: 'Scheduled Down', subtotal: 25, days: 2, scheduled: 2, installer: 0, agent: 0, pull: 'open' },
-  { n: 9015, type: 'Removal', status: 'Assigned Down', subtotal: 30, days: 3, scheduled: 1, installer: 1, agent: 2, pull: 'partial' },
+  { n: 9015, type: 'Removal', status: 'Scheduled Down', subtotal: 30, days: 3, scheduled: 1, installer: 1, agent: 2, pull: 'partial' },
   { n: 9016, type: 'Removal', status: 'Removed', subtotal: 25, days: 10, installer: 0, photos: true, agent: 0 },
   // Sign change
   { n: 9017, type: 'Sign Change', status: 'Pending', subtotal: 15, days: 1, agent: 3 },
-  { n: 9018, type: 'Sign Change', status: 'Assigned', subtotal: 33, days: 2, installer: 1, agent: 3, scheduled: 1, pull: 'open' },
+  { n: 9018, type: 'Sign Change', status: 'Scheduled', subtotal: 33, days: 2, installer: 1, agent: 3, scheduled: 1, pull: 'open' },
   { n: 9019, type: 'Sign Change', status: 'Completed', subtotal: 18, days: 8, installer: 2, photos: true, agent: 1 },
   // Printing
   { n: 9020, type: 'Sign Printing', status: 'In Production', subtotal: 120, days: 3, agent: 4 },
@@ -54,7 +54,7 @@ export const SCENARIOS: Scenario[] = [
   { n: 9029, type: 'Media Services', status: 'Completed', subtotal: 249, days: 13, agent: 0, rush: true },
   { n: 9030, type: 'Other Services', status: 'Pending', subtotal: 60, days: 1, agent: 5, notes: 'Quoted by the sign company after review.', extra: { quotedPrice: 60 } },
   { n: 9031, type: 'Other Services', status: 'Completed', subtotal: 40, days: 16, installer: 2, agent: 2 },
-  { n: 9032, type: 'Installation', status: 'Assigned Up', subtotal: 65, days: 1, scheduled: 1, installer: 0, agent: 4, invoice: true, pay: 'Unpaid', pull: 'open' },
+  { n: 9032, type: 'Installation', status: 'Scheduled Up', subtotal: 65, days: 1, scheduled: 1, installer: 0, agent: 4, invoice: true, pay: 'Unpaid', pull: 'open' },
 ];
 
 const pick = <T,>(list: T[], i: number): T => list[i % list.length];

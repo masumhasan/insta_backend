@@ -1,4 +1,5 @@
 import { resolveMediaSelection } from '../catalog/catalog.media';
+import { parseSqFt } from '../catalog/catalog.mediaPricing';
 import { assertMediaSlotFree } from '../ops/ops.availability';
 import { AppError } from '../../utils/apiError';
 
@@ -12,7 +13,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
  */
 export async function prepareMediaOrder(payload: any, currentUser: any): Promise<number> {
   const specs = payload.specifications || {};
-  const media = await resolveMediaSelection(specs.media, currentUser);
+  const media = await resolveMediaSelection(specs.media, currentUser, parseSqFt(specs.approxSqFt));
   const date = String(specs.appointmentDate || '').trim();
   if (!ISO_DATE.test(date)) throw new AppError('Choose an appointment date for the media shoot.', 400);
   const slot = await assertMediaSlotFree(date, String(specs.appointmentSlot || ''), media.durationMinutes);

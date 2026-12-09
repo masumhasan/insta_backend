@@ -46,7 +46,7 @@ export async function loadPrintTemplatesById(ids: string[]) {
   const clean = Array.from(new Set(ids.filter((id) => mongoose.isValidObjectId(id))));
   if (!clean.length) return new Map<string, any>();
   const rows = await ServiceItem.find({ _id: { $in: clean }, type: 'print_template', 'options.active': { $ne: false } }).lean();
-  return new Map(rows.map((r: any) => [String(r._id), { _id: r._id, product: r.name, size: String(r.options?.size || ''), itemType: r.category === 'rider' ? 'Rider' : 'Main Panel' }]));
+  return new Map(rows.map((r: any) => [String(r._id), { _id: r._id, product: r.name, size: String(r.options?.size || ''), imageUrl: String(r.imageUrl || ''), itemType: r.category === 'rider' ? 'Rider' : 'Main Panel' }]));
 }
 
 export const getPrintTemplates = asyncHandler(async (req: Request, res: Response) =>

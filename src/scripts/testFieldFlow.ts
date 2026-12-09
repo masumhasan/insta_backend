@@ -33,7 +33,7 @@ import { Notification } from '../modules/notification/notification.model';
 
   const order: any = await Order.create({
     orderNumber: '#GT-1', type: 'Installation', address: '1 Guard Test Rd, Dallas, TX', agent: agent.name, agentId: String(agent._id),
-    status: 'Assigned Up', installerName: inst1.name, installerEmail: inst1.email, installerId: String(inst1._id),
+    status: 'Scheduled Up', installerName: inst1.name, installerEmail: inst1.email, installerId: String(inst1._id),
     pullList: [
       { id: 'gt-1', product: sc1.product, itemId: 'SC-0001', quantity: 1, checked: false },
       { id: 'gt-2', product: sc7.product, itemId: 'SC-0007', quantity: 1, checked: false },
@@ -54,7 +54,7 @@ import { Notification } from '../modules/notification/notification.model';
     assert.equal((await call(inst1, 'PATCH', `/orders/${order._id}`, { status: 'On Hold' })).status, 400); step('On Hold needs a reason');
     const hold = await call(inst1, 'PATCH', `/orders/${order._id}`, { status: 'On Hold', statusNote: 'Gate is locked, waiting for the code' });
     assert.equal(hold.status, 200); assert.match(hold.body.data.notes, /Gate is locked/); step('On Hold with a reason is saved to the notes');
-    assert.equal((await call(inst1, 'PATCH', `/orders/${order._id}`, { status: 'Assigned Up' })).status, 200); step('can resume from On Hold');
+    assert.equal((await call(inst1, 'PATCH', `/orders/${order._id}`, { status: 'Scheduled Up' })).status, 200); step('can resume from On Hold');
     assert.equal((await call(inst2, 'PATCH', `/orders/${order._id}`, { status: 'On Hold', statusNote: 'not mine' })).status, 403); step("another installer cannot touch the order");
     assert.equal((await call(inst1, 'PATCH', `/orders/${order._id}`, { dueDate: '01/01/2030', address: 'elsewhere' })).status, 403); step('installer cannot edit other fields');
 
@@ -69,7 +69,7 @@ import { Notification } from '../modules/notification/notification.model';
     assert.equal(early.status, 400); assert.match(early.body.message, /1 still to verify/); step('Ready for Install is blocked until everything is verified');
     assert.equal((await scan('SC-0007-001')).body.data.remaining, 0);
     const ready = await call(inst1, 'PATCH', `/orders/${order._id}/pull-list`, { readyForInstall: true });
-    assert.equal(ready.status, 200); assert.equal(ready.body.data.readyForInstall, true); assert.equal(ready.body.data.status, 'Assigned Up'); step('Ready for Install is saved as a flag and leaves the status alone');
+    assert.equal(ready.status, 200); assert.equal(ready.body.data.readyForInstall, true); assert.equal(ready.body.data.status, 'Scheduled Up'); step('Ready for Install is saved as a flag and leaves the status alone');
     const reread = (await call(inst1, 'GET', `/orders/${order._id}`)).body.data;
     assert.equal(reread.readyForInstall, true); assert.equal(reread.readyForInstallBy, inst1.name); step('readiness survives a reload');
     const undone = await call(inst1, 'PATCH', `/orders/${order._id}/pull-list`, { pullList: reread.pullList.map((i: any, n: number) => ({ ...i, checked: n === 0 ? false : i.checked })) });

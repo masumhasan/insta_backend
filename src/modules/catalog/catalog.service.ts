@@ -342,6 +342,8 @@ export class CatalogService {
     if (data.type === 'print_template') assertPrintTemplate(data);
     if (data.type === 'post_type') assertPostType(data);
     const item = await ServiceItem.create(data);
+    // Renaming a built-in post type: `options.replaces` is the built-in drawing name it takes over, so items using the old name follow.
+    if (data.type === 'post_type' && data.options?.replaces) await cascadeRename('post_type', String(data.options.replaces), String(data.name));
     return {
       id: item._id.toString(),
       name: item.name,

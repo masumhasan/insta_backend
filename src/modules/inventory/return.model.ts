@@ -1,8 +1,28 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
+/** One decision on a queue item (or its reversal). `applied` is exactly the stock change that decision made, so a reversal can undo it. */
+export interface IReturnHistoryEntry {
+  at: Date;
+  by: string;
+  role: string;
+  action: 'decision' | 'reversed';
+  fromStatus: string;
+  toStatus: string;
+  fromCondition: string;
+  toCondition: string;
+  fromQueueType: string;
+  notes?: string;
+  applied?: any;
+}
+
 export interface IReturnRecordDocument extends Document {
   inventoryId?: string;
   itemName: string;
+  itemType?: string;
+  owner?: string;
+  barcode?: string;
+  serialNo?: string;
+  warehouse?: string;
   orderId?: string;
   quantity: number;
   condition: 'reusable' | 'repair' | 'damaged' | 'scrap' | 'new_item';
@@ -13,14 +33,42 @@ export interface IReturnRecordDocument extends Document {
   recoveredFrom?: string;
   recoveredBy?: string;
   inspectionNotes?: string;
+  decisionNotes?: string;
+  repairCost?: number;
+  shelfLocation?: string;
+  /** Stock change made by the decision that is currently in force (null = none). */
+  applied?: { inventoryId: string; available: number; installed?: number } | null;
+  history: IReturnHistoryEntry[];
   createdAt: Date;
   updatedAt: Date;
 }
+
+const historySchema = new Schema(
+  {
+    at: { type: Date, default: Date.now },
+    by: { type: String, default: '' },
+    role: { type: String, default: '' },
+    action: { type: String, enum: ['decision', 'reversed'], required: true },
+    fromStatus: { type: String, default: '' },
+    toStatus: { type: String, default: '' },
+    fromCondition: { type: String, default: '' },
+    toCondition: { type: String, default: '' },
+    fromQueueType: { type: String, default: '' },
+    notes: { type: String, default: '' },
+    applied: { type: Schema.Types.Mixed, default: null },
+  },
+  { _id: false }
+);
 
 const returnRecordSchema = new Schema<IReturnRecordDocument>(
   {
     inventoryId: { type: String, default: '' },
     itemName: { type: String, required: true, trim: true },
+    itemType: { type: String, default: '' },
+    owner: { type: String, default: '' },
+    barcode: { type: String, default: '' },
+    serialNo: { type: String, default: '' },
+    warehouse: { type: String, default: '' },
     orderId: { type: String, default: '' },
     quantity: { type: Number, default: 1 },
     condition: {
@@ -44,9 +92,13 @@ const returnRecordSchema = new Schema<IReturnRecordDocument>(
     recoveredFrom: { type: String, default: '' },
     recoveredBy: { type: String, default: '' },
     inspectionNotes: { type: String, default: '' },
+    decisionNotes: { type: String, default: '' },
+    repairCost: { type: Number, default: 0 },
+    shelfLocation: { type: String, default: '' },
+    applied: { type: Schema.Types.Mixed, default: null },
+    history: { type: [historySchema], default: [] },
   },
   { timestamps: true }
 );
 
 export const ReturnRecord = mongoose.model<IReturnRecordDocument>('ReturnRecord', returnRecordSchema);
-
