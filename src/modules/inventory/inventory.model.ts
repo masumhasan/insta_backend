@@ -77,6 +77,8 @@ export interface IInventoryDocument extends Document {
   mountType?: string;
   /** Rider only: visualizer slots (top1, top2, bottom, bottom2) it may fill. Empty = derive from `mountType`. */
   riderSlots?: string[];
+  /** "Type" of a Brochure Box / Hardware / Directional / new-category item (e.g. Wing Nut, For Sale Directional). */
+  subType?: string;
   lockboxType?: string;
   comboCode?: string;
   shackleCode?: string;
@@ -112,7 +114,7 @@ const inventorySchema = new Schema<IInventoryDocument>(
     available: { type: Number, required: true, default: 0 },
     installed: { type: Number, required: true, default: 0 },
     total: { type: Number, required: true, default: 0 },
-    location: { type: String, default: 'Warehouse-1 (Aisle 2, Bin 12)' },
+    location: { type: String, default: '' },
     status: { type: String, default: 'In Stock', trim: true },
     active: { type: Boolean, default: true },
     imageUrl: { type: String, default: '' },
@@ -125,7 +127,7 @@ const inventorySchema = new Schema<IInventoryDocument>(
     removalPrice: { type: String, default: '' },
     installPrice: { type: String, default: '' },
     shipment: { type: String, default: '' },
-    replacementCost: { type: String, default: '75.00' },
+    replacementCost: { type: String, default: '0.00' },
     enableReplacementBilling: { type: Boolean, default: true },
     hardwareCosts: { type: Schema.Types.Mixed, default: {} },
     color: { type: String, default: '' },
@@ -133,6 +135,7 @@ const inventorySchema = new Schema<IInventoryDocument>(
     postHeight: { type: String, default: '' },
     mountType: { type: String, default: '' },
     riderSlots: { type: [String], default: [] },
+    subType: { type: String, default: '', trim: true },
     lockboxType: { type: String, default: '' },
     comboCode: { type: String, default: '' },
     shackleCode: { type: String, default: '' },

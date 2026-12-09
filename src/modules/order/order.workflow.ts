@@ -4,7 +4,7 @@ import { fieldPhotos } from './order.photos';
 /**
  * Field workflow for installers and photographers.
  *
- * An order reaches them as "Assigned ..." (set by the sign company or warehouse). From there they can only move it
+ * An order reaches them as "Scheduled ..." (a technician was selected by the sign company; older orders may still read "Assigned ..."). From there they can only move it
  * forward through the steps below; everything else (payment, scheduling, cancelling) stays with staff.
  */
 export const FIELD_ROLES = ['Installer', 'Photographer'];
@@ -12,24 +12,24 @@ export const isFieldUser = (user?: { role?: string }) => !!user?.role && FIELD_R
 
 type Table = Record<string, string[]>;
 
-// One-visit jobs: assigned -> completed.
+// One-visit jobs: scheduled -> completed.
 const SINGLE_VISIT: Table = {
-  Assigned: ['Completed', 'On Hold', 'Delayed by Weather'],
-  'On Hold': ['Assigned'],
-  'Delayed by Weather': ['Assigned', 'Completed'],
+  Scheduled: ['Completed', 'On Hold', 'Delayed by Weather'],
+  'On Hold': ['Scheduled'],
+  'Delayed by Weather': ['Scheduled', 'Completed'],
 };
 // Directionals and open houses are put up and later taken down.
 const PUT_UP_AND_DOWN: Table = {
-  Assigned: ['Installed', 'On Hold', 'Delayed by Weather'],
+  Scheduled: ['Installed', 'On Hold', 'Delayed by Weather'],
   Installed: ['Removed', 'Completed'],
   Removed: ['Completed'],
-  'On Hold': ['Assigned'],
-  'Delayed by Weather': ['Assigned'],
+  'On Hold': ['Scheduled'],
+  'Delayed by Weather': ['Scheduled'],
 };
 
 const TABLES: Record<string, Table> = {
-  Installation: { 'Assigned Up': ['Installed', 'On Hold', 'Delayed by Weather'], 'On Hold': ['Assigned Up'], 'Delayed by Weather': ['Assigned Up', 'Installed'] },
-  Removal: { 'Assigned Down': ['Removed', 'On Hold', 'Delayed by Weather'], 'On Hold': ['Assigned Down'], 'Delayed by Weather': ['Assigned Down', 'Removed'] },
+  Installation: { 'Scheduled Up': ['Installed', 'On Hold', 'Delayed by Weather'], 'On Hold': ['Scheduled Up'], 'Delayed by Weather': ['Scheduled Up', 'Installed'] },
+  Removal: { 'Scheduled Down': ['Removed', 'On Hold', 'Delayed by Weather'], 'On Hold': ['Scheduled Down'], 'Delayed by Weather': ['Scheduled Down', 'Removed'] },
   'For Sale Directionals': PUT_UP_AND_DOWN,
   'Open House Services': PUT_UP_AND_DOWN,
   'Sign Change': SINGLE_VISIT,
@@ -50,11 +50,14 @@ const NEEDS_REASON = ['On Hold', 'Delayed by Weather'];
 export const pendingStatusFor = (type: string): string =>
   type === 'Installation' ? 'Pending Up' : type === 'Removal' ? 'Pending Down' : 'Pending';
 
-/** Status once a technician is assigned ("Assigned Up" / "Assigned Down" / "Assigned"). */
-export const assignedStatusFor = (type: string): string => pendingStatusFor(type).replace('Pending', 'Assigned');
+/** Status once a technician is selected ("Scheduled Up" / "Scheduled Down" / "Scheduled"). */
+export const scheduledStatusFor = (type: string): string => pendingStatusFor(type).replace('Pending', 'Scheduled');
+
+/** "Assigned ..." is the old name of "Scheduled ..." (orders saved before the status flow was simplified). */
+export const normalizeStatus = (status?: string): string => String(status ?? '').replace(/^Assigned/, 'Scheduled');
 
 export const nextStatuses = (order: any, user?: { role?: string }): string[] =>
-  isFieldUser(user) ? TABLES[order?.type]?.[order?.status] ?? [] : [];
+  isFieldUser(user) ? TABLES[order?.type]?.[normalizeStatus(order?.status)] ?? [] : [];
 
 /** Custom-print orders (order.designApproval.ts): approved design -> "In Production" -> "Ready to Install" -> dispatch. */
 export const IN_PRODUCTION = 'In Production';
@@ -80,8 +83,8 @@ export function assertDispatchAllowed(order: any) {
 
 /** Throws when a field user's status change breaks the workflow. Returns the note to append to the order. */
 export function assertFieldStatusChange(order: any, payload: { status?: string; statusNote?: string }): string {
-  const next = String(payload.status || '');
-  const allowed = TABLES[order.type]?.[order.status] ?? [];
+  const next = normalizeStatus(payload.status);
+  const allowed = TABLES[order.type]?.[normalizeStatus(order.status)] ?? [];
   if (!allowed.includes(next)) {
     throw new AppError(
       allowed.length
@@ -109,9 +112,9 @@ export const WEATHER_DELAY = 'Delayed by Weather';
 const MANUAL_PIPELINES = ['Sign Printing', 'Media Services'];
 const FIELD_DONE = ['Installed', 'Removed', 'Completed'];
 
-/** Status an order returns to when a weather delay is lifted: assigned if it has a technician, otherwise pending. */
+/** Status an order returns to when a weather delay is lifted: scheduled if it has a technician, otherwise pending. */
 export const resumedStatusFor = (order: any): string =>
-  String(order?.installerName || '').trim() ? assignedStatusFor(order.type) : pendingStatusFor(order.type);
+  String(order?.installerName || '').trim() ? scheduledStatusFor(order.type) : pendingStatusFor(order.type);
 
 /**
  * Staff (sign company / admin / office manager) do not set statuses by hand: they move on their own as the order is
@@ -119,12 +122,17 @@ export const resumedStatusFor = (order: any): string =>
  * completing on the technician's behalf, which needs the same proof photo and verified pull list as in the field.
  * Returns the note to append to the order (completion only).
  */
-export function assertStaffStatusChange(order: any, payload: { status?: string; statusNote?: string }): string {
-  const next = String(payload.status || '');
-  if (!next || next === order.status || MANUAL_PIPELINES.includes(order.type)) return '';
+export function assertStaffStatusChange(order: any, payload: { status?: string; statusNote?: string; installerName?: string }): string {
+  const next = normalizeStatus(payload.status);
+  // A technician is mandatory for every order type before it can be Scheduled (also for the hand-moved pipelines).
+  const technician = String(payload.installerName ?? order.installerName ?? '').trim();
+  if (/^scheduled/i.test(next) && next !== normalizeStatus(order.status) && !technician) {
+    throw new AppError('Select a technician to schedule this order.', 400);
+  }
+  if (!next || next === normalizeStatus(order.status) || MANUAL_PIPELINES.includes(order.type)) return '';
   if (/^cancell?ed$/i.test(next) || next === WEATHER_DELAY) return '';
   if (order.status === WEATHER_DELAY && next === resumedStatusFor(order)) return '';
-  if (FIELD_DONE.includes(next) && (TABLES[order.type]?.[order.status] ?? []).includes(next)) return assertFieldStatusChange(order, payload);
+  if (FIELD_DONE.includes(next) && (TABLES[order.type]?.[normalizeStatus(order.status)] ?? []).includes(next)) return assertFieldStatusChange(order, payload);
   throw new AppError(
     'Order statuses update automatically. You can only mark an order Delayed by Weather, cancel it, or complete it for the technician once it is scheduled and assigned.',
     403

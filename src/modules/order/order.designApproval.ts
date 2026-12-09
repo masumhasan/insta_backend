@@ -43,7 +43,7 @@ export const newDesignApproval = (actor: Actor) => ({
 });
 
 /**
- * PATCH /orders/:id on an order waiting for design approval: no installer or "Assigned" status before it is
+ * PATCH /orders/:id on an order waiting for design approval: no installer or "Scheduled" status before it is
  * Ready to Install, "Ready to Install" only through production-complete, "In Production" only once approved.
  */
 export function assertDesignOrderEdit(order: any, payload: any) {
@@ -56,7 +56,7 @@ export function assertDesignOrderEdit(order: any, payload: any) {
   if (next === IN_PRODUCTION && da.status !== 'approved') {
     throw new AppError('The customer has not approved the custom design yet, so the order cannot go into production.', 409);
   }
-  const assigning = !!String(payload?.installerName ?? '').trim() || !!String(payload?.installerId ?? '').trim() || /^assigned/i.test(next);
+  const assigning = !!String(payload?.installerName ?? '').trim() || !!String(payload?.installerId ?? '').trim() || /^(assigned|scheduled)/i.test(next);
   if (assigning) assertDispatchAllowed(order);
 }
 

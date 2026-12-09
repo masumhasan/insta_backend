@@ -9,6 +9,8 @@ export interface IWarehouseDocument extends Document {
   geoPrecision?: string;
   /** The address string lat/lng were resolved from (re-geocoded when the location changes) */
   geoFor?: string;
+  /** New inventory items land in the default warehouse (Settings > Warehouses). Only one is the default. */
+  isDefault?: boolean;
   assignedStaff: {
     userId: string;
     name: string;
@@ -26,6 +28,7 @@ const warehouseSchema = new Schema<IWarehouseDocument>(
     lng: { type: Number },
     geoPrecision: { type: String, default: '' },
     geoFor: { type: String, default: '' },
+    isDefault: { type: Boolean, default: false },
     assignedStaff: [
       {
         userId: { type: String, required: true },

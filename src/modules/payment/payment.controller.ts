@@ -9,7 +9,7 @@ import { getStripe, isStripeConfigured } from './stripe.client';
 import { createSetupIntent, getCustomerId, listCards, removeCard, resolveCardOwner, setDefaultCard } from './card.service';
 import { cardsForOrder, chargeOrder } from './charge.service';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
-import { billingAccountId, billingOptions, prepaidHistory, prepaidSource, topUpPrepaid, updateBillingAccount } from './prepaid.service';
+import { billingAccountId, billingOptions, invoiceLaterAllowed, officeCoverage, prepaidHistory, prepaidSource, topUpPrepaid, updateBillingAccount } from './prepaid.service';
 
 const user = (req: Request) => (req as any).user;
 
@@ -73,11 +73,23 @@ export const postChargeOrder = asyncHandler(async (req: Request, res: Response) 
 export const getBilling = asyncHandler(async (req: Request, res: Response) => {
   const accountId = await billingAccountId(user(req), req.query.userId);
   // Prepaid shows the balance the order would really use: the customer's own, else their office's.
-  const { prepaidEnabled, prepaidBalance, viaOffice, accountName } = await prepaidSource(accountId, String(req.query.type || '') || undefined);
+  const type = String(req.query.type || '') || undefined;
+  const { prepaidEnabled, prepaidBalance, viaOffice, accountName } = await prepaidSource(accountId, type);
   const own = await billingOptions(accountId);
+  const cov = await officeCoverage(accountId, type);
   // The office's balance is never shown to the agent: they only learn the order is paid under the office prepaid account.
   const hideBalance = viaOffice && !isStaff(user(req));
-  return ApiResponse.success(res, 200, 'Billing options retrieved', { ...own, prepaidEnabled, prepaidBalance: hideBalance ? 0 : prepaidBalance, balanceHidden: hideBalance, prepaidFrom: viaOffice ? accountName : '' });
+  return ApiResponse.success(res, 200, 'Billing options retrieved', {
+    ...own,
+    invoiceLater: await invoiceLaterAllowed(accountId, type),
+    prepaidEnabled,
+    prepaidBalance: hideBalance ? 0 : prepaidBalance,
+    balanceHidden: hideBalance,
+    prepaidFrom: viaOffice ? accountName : '',
+    // The checkout warns when the agent's office pays for some services but not this one.
+    officeNotCovered: !!cov?.notCovered,
+    officeName: cov?.office.name || '',
+  });
 });
 
 export const getAccount = asyncHandler(async (req: Request, res: Response) => {

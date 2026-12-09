@@ -5,9 +5,10 @@ import { AppError } from '../../utils/apiError';
  * - No Grommets          → Top Rider 1 only            (top1)
  * - Top Grommets Only    → Bottom Rider 1 or 2         (bottom, bottom2)
  * - Top/Bottom Grommets  → Top Rider 2 or Bottom Rider 1 (top2, bottom)
+ * - Center Top/Bottom Grommets → Top Rider 1 only (top1)
  * Riders without a mount type saved are not restricted. Mirrored in the portals' `helpers/riderMount.ts`.
  */
-export const RIDER_MOUNT_TYPES = ['No Grommets', 'Top Grommets Only', 'Top/Bottom Grommets'] as const;
+export const RIDER_MOUNT_TYPES = ['No Grommets', 'Top Grommets Only', 'Top/Bottom Grommets', 'Center Top/Bottom Grommets'] as const;
 export type RiderMountType = (typeof RIDER_MOUNT_TYPES)[number];
 export type RiderSlotKey = 'top1' | 'top2' | 'main' | 'bottom' | 'bottom2';
 
@@ -15,6 +16,7 @@ export const RIDER_MOUNT_SLOTS: Record<RiderMountType, RiderSlotKey[]> = {
   'No Grommets': ['top1'],
   'Top Grommets Only': ['bottom', 'bottom2'],
   'Top/Bottom Grommets': ['top2', 'bottom'],
+  'Center Top/Bottom Grommets': ['top1'],
 };
 
 const ALL_RIDER_SLOTS: RiderSlotKey[] = ['top1', 'top2', 'bottom', 'bottom2'];

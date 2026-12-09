@@ -8,6 +8,7 @@ import {
   deleteUser,
   approveUser,
   requestTeamLead,
+  decideTeamLead,
   addCrmNote,
   getUserStats,
   getMyAgents,
@@ -25,6 +26,7 @@ router.post('/', createUser);
 router.patch('/:id', updateUser);
 router.patch('/:id/approve', authorizeRoles(...STAFF_ROLES), approveUser);
 router.post('/:id/team-lead-request', requestTeamLead);
+router.patch('/:id/team-lead-decision', authorizeRoles(...STAFF_ROLES), decideTeamLead);
 router.post('/:id/crm-notes', authorizeRoles(...STAFF_ROLES), addCrmNote);
 router.delete('/:id', deleteUser);
 

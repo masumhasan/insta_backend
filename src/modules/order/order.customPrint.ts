@@ -15,6 +15,12 @@ export type CustomDesign = {
   templateId: string;
   templateName: string;
   lines: string[];
+  /** Text style (Designer): font key, Bold and text case. Printer files (PDF/PNG/JPG at 300 DPI) are rendered from these + `templateImage`. */
+  font: string;
+  bold: boolean;
+  textCase: string;
+  /** The template picture the text sits on (Cloudinary). */
+  templateImage: string;
   size: string;
   material: string;
   optionId: string;
@@ -32,6 +38,8 @@ export type PrintCatalog = {
   options: { id: string; name: string; price: number; appliesTo: string[] }[];
 };
 
+const DESIGN_FONTS = ['anton', 'robotoCondensed', 'robotoMedium', 'robotoBold'];
+const TEXT_CASES = ['normal', 'upper', 'title'];
 const CLOUDINARY = /^https:\/\/res\.cloudinary\.com\/[^\s]+$/i;
 const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
@@ -78,6 +86,10 @@ export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog
     templateId: template ? String(template._id) : '',
     templateName: template ? String(template.product || '') : '',
     lines: source === 'designer' ? lines.filter(Boolean) : [],
+    font: DESIGN_FONTS.includes(d.font) ? d.font : 'robotoBold',
+    bold: d.bold === true || d.bold === 'true',
+    textCase: TEXT_CASES.includes(d.textCase) ? d.textCase : 'normal',
+    templateImage: source === 'designer' && CLOUDINARY.test(String(template?.imageUrl || '')) ? String(template.imageUrl) : '',
     size,
     material,
     optionId: option?.id || '',

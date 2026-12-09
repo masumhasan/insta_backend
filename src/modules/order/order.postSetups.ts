@@ -1,7 +1,8 @@
 import { Inventory } from '../inventory/inventory.model';
 import { ownerScopeFilter } from '../inventory/inventory.service';
-import { fitsPost } from '../inventory/inventory.postTypes';
+import { fitsPost, postTypeLayouts } from '../inventory/inventory.postTypes';
 import { riderSlotsOf } from '../inventory/inventory.riderMount';
+import { assertPlyFits, layoutOfPost, loadPlyRules } from '../inventory/inventory.plyRules';
 import { ServiceItem } from '../catalog/service.model';
 import { findOrderableAddOns } from '../catalog/catalog.addons';
 import { loadPrintTemplatesById } from '../catalog/catalog.printTemplates';
@@ -67,6 +68,7 @@ export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setu
   // A Designer template is an inventory item with an image or a Printing > Templates entry.
   const printTemplates = anyCustom ? await loadPrintTemplatesById(ids.filter((id) => !items.has(id))) : new Map<string, any>();
 
+  const [plyRules, layouts] = await Promise.all([loadPlyRules(), postTypeLayouts()]);
   const setups = raw.map((s: any, i: number): PricedSetup => {
     const n = i + 1;
     const post = items.get(idOf(s?.postId));
@@ -74,6 +76,7 @@ export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setu
     const installFee = money(post.installPrice) || fallbackFee;
     if (!(installFee > 0)) throw new AppError(`Post ${n}: the install price is not configured (set an Install Price on the post or add an Installation service).`, 400);
     const slots: PricedSetup['slots'] = {};
+    const layout = layoutOfPost(post, layouts);
     for (const k of SLOT_KEYS) {
       const v = s?.slots?.[k];
       if (isCustomSlot(v)) {
@@ -89,6 +92,7 @@ export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setu
       if (!it || !SLOT_TYPE[k].test(String(it.itemType || ''))) throw new AppError(`Post ${n}: the ${SLOT_NAMES[k].toLowerCase()} is not available.`, 400);
       if (!fitsPost(it, post.product)) throw new AppError(`Post ${n}: "${it.product}" does not fit on ${post.product}.`, 400);
       if (k !== 'main' && !riderSlotsOf(it).includes(k)) throw new AppError(`Post ${n}: "${it.product}" cannot be mounted as the ${SLOT_NAMES[k].toLowerCase()}.`, 400);
+      if (k !== 'main') assertPlyFits(plyRules, layout, k, it, `Post ${n} ${SLOT_NAMES[k].toLowerCase()}`);
       slots[k] = slotOf(it);
     }
     // Bottom Rider 2 hangs from Bottom Rider 1's bottom grommets: needs a Bottom Rider 1 that is not top-grommets-only.

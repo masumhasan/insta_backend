@@ -1,4 +1,5 @@
 import { Inventory } from './inventory.model';
+import { WarehouseService } from '../catalog/warehouse.service';
 import { linkedAgentIds } from '../user/user.links';
 import { User } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
@@ -21,7 +22,7 @@ export { UNIT_STATUSES };
 const META_FIELDS = [
   'serialNo', 'shelveNo', 'unitPrice', 'rentalPrice', 'removalPrice', 'installPrice', 'shipment', 'replacementCost',
   'enableReplacementBilling', 'hardwareCosts', 'color', 'material',
-  'postHeight', 'mountType', 'riderSlots', 'lockboxType', 'comboCode', 'shackleCode',
+  'postHeight', 'mountType', 'riderSlots', 'subType', 'lockboxType', 'comboCode', 'shackleCode',
   'riderHeading', 'grommetPlacement', 'additionalSpecs', 'notes',
   'allowCustomization', 'lastUpdated', 'status', 'assignedAgent', 'assignedAgentId',
 ] as const;
@@ -261,6 +262,7 @@ export class InventoryService {
     const assignedAgent = owner.ownerName;
     const assignedAgentId = owner.ownerId || null;
     const itemId = await generateItemId(itemType);
+    const location = String(payload.location || '').trim() || (await WarehouseService.defaultWarehouseName());
 
     const extra: Record<string, any> = {};
     for (const key of META_FIELDS) {
@@ -292,7 +294,7 @@ export class InventoryService {
       available,
       installed,
       total,
-      location: payload.location || 'Warehouse-1',
+      location,
       imageUrl: hasImageUpdate ? imageUrl : '',
       publicId: hasImageUpdate ? publicId : '',
       lastUpdated: new Date().toLocaleDateString('en-GB'),
@@ -302,7 +304,7 @@ export class InventoryService {
           id: `hist-${Date.now()}`,
           date: new Date().toISOString().split('T')[0],
           status,
-          address: payload.location || 'Warehouse-1',
+          address: location,
           agent: assignedAgent,
           notes: `Initial inventory added (qty: ${total})`,
         },

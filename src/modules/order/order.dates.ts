@@ -1,4 +1,4 @@
-import { assignedStatusFor, pendingStatusFor } from './order.workflow';
+import { scheduledStatusFor, pendingStatusFor } from './order.workflow';
 import { rescheduleClosed, type ReschedulePolicy } from './order.reschedulePolicy';
 
 /**
@@ -27,8 +27,8 @@ export const preFieldStatuses = (type: string): string[] => {
   const pending = pendingStatusFor(type);
   return [
     pending,
-    pending.replace('Pending', 'Scheduled'),
-    assignedStatusFor(type),
+    scheduledStatusFor(type),
+    pending.replace('Pending', 'Assigned'), // legacy name of Scheduled
     'Waiting on Payment',
     'On Hold',
     'Delayed by Weather',

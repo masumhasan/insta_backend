@@ -64,13 +64,16 @@ export const addPhoto = asyncHandler(async (req: Request, res: Response) => {
   const id = req.params.id as string;
   const files = req.files as Express.Multer.File[] | undefined;
   const file = req.file || (files && files.length > 0 ? files[0] : undefined);
-  const { imageUrl, photoUrl, publicId } = req.body || {};
+  const { imageUrl, photoUrl, publicId, category, name } = req.body || {};
 
   const result = await OrderService.addPhoto(id, {
     fileBuffer: file?.buffer,
     imageUrl,
     photoUrl,
     publicId,
+    category,
+    name,
+    uploadedBy: (req as any).user?.name || '',
   });
   return ApiResponse.success(res, 200, 'Photo added successfully', result);
 });

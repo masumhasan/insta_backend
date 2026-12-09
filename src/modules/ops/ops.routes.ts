@@ -36,9 +36,10 @@ router.get('/reviews/public', getPublishedReviews);
 router.use(authenticate);
 router.put('/settings/:key', staffOnly, guardSettingWrite, upsertSetting);
 
-// An Agent writes their own review from the agent portal (stays hidden until staff publish it).
-router.get('/reviews/mine', authorizeRoles('Agent'), getMyReview);
-router.put('/reviews/mine', authorizeRoles('Agent'), saveMyReview);
+// An Agent or an Office (Team Lead / Office Manager) writes their own review from their portal (stays hidden until staff publish it).
+const reviewAuthors = authorizeRoles('Agent', 'Team Lead', 'Office Manager');
+router.get('/reviews/mine', reviewAuthors, getMyReview);
+router.put('/reviews/mine', reviewAuthors, saveMyReview);
 
 // Reviews management (unpublished drafts included) is staff-only; Admins also need the settings.reviews permission.
 const reviewManagers = [staffOnly, requirePermission('settings.reviews')];

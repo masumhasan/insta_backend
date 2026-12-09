@@ -5,6 +5,7 @@ import { NotificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/apiError';
 import { formatUsDate } from '../../utils/formatUsDate';
 import { isOrderVisibleToUser } from './order.service';
+import { withPullBarcodes } from './order.pullBarcodes';
 import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
 
 const findOrderOrThrow = async (id: string) => {
@@ -203,8 +204,28 @@ export class OrderLifecycleService {
           owner: raw.owner ?? prev?.owner ?? '',
           location: raw.location ?? prev?.location ?? '',
           instruction: raw.instruction ?? prev?.instruction ?? '',
+          hardware: Array.isArray(raw.hardware)
+            ? raw.hardware.slice(0, 20).map((h: any) => ({
+                name: String(h?.name || '').slice(0, 60),
+                qty: Math.max(1, Number(h?.qty) || 1),
+                checked: !!h?.checked && !h?.missing,
+                missing: !!h?.missing,
+                cost: Math.max(0, Number(h?.cost) || 0),
+                reason: String(h?.reason || '').slice(0, 200),
+                condition: String(h?.condition || '').slice(0, 20),
+              }))
+            : prev?.hardware ?? [],
           imageUrl: raw.imageUrl ?? prev?.imageUrl ?? '',
           publicId: raw.publicId ?? prev?.publicId ?? '',
+          // Checklist layout (order.checklist.ts)
+          kind: String(raw.kind ?? prev?.kind ?? '').slice(0, 20),
+          group: String(raw.group ?? prev?.group ?? '').slice(0, 120),
+          groupImage: raw.groupImage ?? prev?.groupImage ?? '',
+          groupNote: String(raw.groupNote ?? prev?.groupNote ?? '').slice(0, 300),
+          note: String(raw.note ?? prev?.note ?? '').slice(0, 300),
+          condition: String(raw.condition ?? prev?.condition ?? '').slice(0, 20),
+          cost: Math.max(0, Number(raw.cost ?? prev?.cost) || 0),
+          unitCode: String(raw.unitCode ?? prev?.unitCode ?? '').slice(0, 60),
           checked,
           checkedAt: checked ? (justChecked ? now : prev?.checkedAt || now) : '',
           checkedBy: checked ? (justChecked ? user?.name || '' : prev?.checkedBy || '') : '',
@@ -252,7 +273,7 @@ export class OrderLifecycleService {
       id: order.orderNumber,
       _id: order._id.toString(),
       status: order.status,
-      pullList: order.pullList,
+      pullList: (await withPullBarcodes([{ pullList: (order.toObject() as any).pullList }]))[0].pullList,
       missingItems: order.missingItems || [],
       readyForInstall: !!order.pullReadyAt,
       readyForInstallAt: order.pullReadyAt ? order.pullReadyAt.toISOString() : '',
@@ -293,7 +314,7 @@ export class OrderLifecycleService {
       order.pullReadyBy = '';
     }
     await order.save();
-    return { _id: order._id.toString(), verified: inv.product, pullList: order.pullList, remaining: list.filter((i) => !i.checked).length };
+    return { _id: order._id.toString(), verified: inv.product, pullList: (await withPullBarcodes([{ pullList: (order.toObject() as any).pullList }]))[0].pullList, remaining: list.filter((i) => !i.checked).length };
   }
 
   static async importCsvRows(rows: any[]) {

@@ -46,9 +46,23 @@ export const OFFICE_ROLES = ['Team Lead', 'Office Manager'];
  */
 export const officePaysFor = (agent: any, office: any, orderType?: string) => {
   if ((agent?.payer || (office?.officePays ? 'office' : 'agent')) !== 'office') return false;
-  const covered: string[] = agent?.officeServices || [];
+  const own: string[] = agent?.officeServices || [];
+  const covered = own.length ? own : office?.officeServices || [];
   return !orderType || !covered.length || covered.includes(orderType);
 };
+
+/**
+ * The agent's active office and whether it pays for `orderType` (see officePaysFor), or null for an independent agent.
+ * `notCovered` = the office pays for some services but not this one (the checkout warns the customer).
+ */
+export async function officeCoverage(accountId: string, orderType?: string) {
+  const u: any = OBJECT_ID.test(accountId) ? await User.findById(accountId).select('role officeId payer officeServices').lean() : null;
+  if (u?.role !== 'Agent' || !OBJECT_ID.test(String(u.officeId || ''))) return null;
+  const office: any = await User.findOne({ _id: u.officeId, role: { $in: OFFICE_ROLES }, status: 'active' }).select('_id name officePays officeServices paymentMethodPreference').lean();
+  if (!office) return null;
+  const covers = officePaysFor(u, office, orderType);
+  return { office, covers, notCovered: !covers && officePaysFor(u, office) };
+}
 
 /**
  * The balance an order is paid from. An agent moved into an office by staff (`officeId`) draws from the office's
@@ -58,10 +72,15 @@ export const officePaysFor = (agent: any, office: any, orderType?: string) => {
 export async function prepaidSource(accountId: string, orderType?: string): Promise<BillingOptions & { viaOffice: boolean }> {
   const own = await billingOptions(accountId);
   if (!own.accountId) return { ...own, viaOffice: false };
-  const u: any = await User.findById(own.accountId).select('role officeId payer officeServices').lean();
-  if (u?.role !== 'Agent' || !OBJECT_ID.test(String(u.officeId || ''))) return { ...own, viaOffice: false };
-  const office: any = await User.findOne({ _id: u.officeId, role: { $in: OFFICE_ROLES }, status: 'active' }).select('_id officePays').lean();
-  return office && officePaysFor(u, office, orderType) ? { ...(await billingOptions(String(office._id))), viaOffice: true } : { ...own, viaOffice: false };
+  const cov = await officeCoverage(own.accountId, orderType);
+  return cov?.covers ? { ...(await billingOptions(String(cov.office._id))), viaOffice: true } : { ...own, viaOffice: false };
+}
+
+/** Invoice Later follows the office: an agent whose office pays for this service may use the office's Invoice Later approval. */
+export async function invoiceLaterAllowed(accountId: string, orderType?: string): Promise<boolean> {
+  if ((await billingOptions(accountId)).invoiceLater) return true;
+  const cov = await officeCoverage(accountId, orderType);
+  return !!cov?.covers && cov.office.paymentMethodPreference === 'invoice_later';
 }
 
 const record = (userId: string, type: string, amountCents: number, balanceAfterCents: number, extra: { orderNumber?: string; note?: string; by?: string } = {}) =>

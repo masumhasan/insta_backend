@@ -1,10 +1,14 @@
 import { Warehouse } from './warehouse.model';
 import { AppError } from '../../utils/apiError';
 
-const formatWarehouse = (w: any) => ({
+// Until someone ticks "Default warehouse", Madison is the default (the client's main warehouse).
+const MADISON = /madison/i;
+
+const formatWarehouse = (w: any, defaultId = '') => ({
   id: w._id.toString(),
   name: w.name,
   location: w.location,
+  isDefault: w._id.toString() === defaultId,
   assignedStaff: w.assignedStaff || [],
 });
 
@@ -12,6 +16,23 @@ const formatWarehouse = (w: any) => ({
  * Handles warehouse CRUD queries, filtering, and persistence.
  */
 export class WarehouseService {
+  /** The default warehouse: the flagged one, else the one called Madison, else none. */
+  static async getDefaultWarehouse() {
+    return (
+      (await Warehouse.findOne({ isDefault: true }).lean()) ||
+      (await Warehouse.findOne({ name: MADISON }).sort({ createdAt: 1 }).lean())
+    );
+  }
+
+  /** Name new inventory items are stored under when none is given. */
+  static async defaultWarehouseName() {
+    return (await this.getDefaultWarehouse())?.name || 'Warehouse-1';
+  }
+
+  private static async makeOnlyDefault(id: string) {
+    await Warehouse.updateMany({ _id: { $ne: id }, isDefault: true }, { $set: { isDefault: false } });
+  }
+
   static async getWarehouses(query: any = {}) {
     const rawSearch = typeof query.search === 'string'
       ? query.search
@@ -35,13 +56,17 @@ export class WarehouseService {
       dbQuery.skip(skip).limit(limit);
     }
 
-    const [total, warehouses] = await Promise.all([
+    const [total, warehouses, def] = await Promise.all([
       Warehouse.countDocuments(filter),
       dbQuery.lean(),
+      this.getDefaultWarehouse(),
     ]);
+    const defaultId = def?._id.toString() || '';
+    // The default warehouse is listed first.
+    warehouses.sort((a: any, b: any) => Number(b._id.toString() === defaultId) - Number(a._id.toString() === defaultId));
 
     return {
-      warehouses: warehouses.map(formatWarehouse),
+      warehouses: warehouses.map((w: any) => formatWarehouse(w, defaultId)),
       meta: {
         page: hasPagination ? page : 1,
         limit: hasPagination ? limit : total || 10,
@@ -51,9 +76,10 @@ export class WarehouseService {
     };
   }
 
-  static async createWarehouse(payload: { name: string; location: string; assignedStaff?: any[] }) {
-    const warehouse = await Warehouse.create(payload);
-    return formatWarehouse(warehouse);
+  static async createWarehouse(payload: { name: string; location: string; assignedStaff?: any[]; isDefault?: boolean }) {
+    const warehouse = await Warehouse.create({ ...payload, isDefault: payload.isDefault === true });
+    if (warehouse.isDefault) await this.makeOnlyDefault(warehouse._id.toString());
+    return formatWarehouse(warehouse, warehouse.isDefault ? warehouse._id.toString() : '');
   }
 
   static async updateWarehouse(id: string, payload: any = {}) {
@@ -72,13 +98,16 @@ export class WarehouseService {
       updateData.assignedStaff = payload.assignedStaff;
     }
 
+    if (typeof payload.isDefault === 'boolean') updateData.isDefault = payload.isDefault;
+
     const warehouse = await Warehouse.findByIdAndUpdate(
       id,
       { $set: updateData },
       { new: true, runValidators: true }
     );
     if (!warehouse) throw new AppError('Warehouse not found.', 404);
-    return formatWarehouse(warehouse);
+    if (warehouse.isDefault) await this.makeOnlyDefault(id);
+    return formatWarehouse(warehouse, (await this.getDefaultWarehouse())?._id.toString());
   }
 
   static async deleteWarehouse(id: string) {

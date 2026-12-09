@@ -7,13 +7,15 @@ import { AppError } from '../../utils/apiError';
 import { assertNoBase64 } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 import { fieldPhotos, normalizePhotos } from './order.photos';
+import { fieldLastDay, inFieldWindow } from './order.query';
+import { getReschedulePolicy } from './order.reschedulePolicy';
 
 export { normalizePhotos };
 
 export class OrderMediaService {
   static async addPhoto(
     id: string,
-    input: { fileBuffer?: Buffer; imageUrl?: string; photoUrl?: string; publicId?: string }
+    input: { fileBuffer?: Buffer; imageUrl?: string; photoUrl?: string; publicId?: string; category?: string; name?: string; uploadedBy?: string }
   ) {
     const order = await Order.findOne({
       $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { orderNumber: id }],
@@ -35,7 +37,15 @@ export class OrderMediaService {
     }
 
     if (!order.photos) order.photos = [];
-    order.photos.push({ imageUrl, publicId, source: 'field' });
+    order.photos.push({
+      imageUrl,
+      publicId,
+      source: 'field',
+      category: String(input.category || '').trim().slice(0, 60),
+      name: String(input.name || '').trim().slice(0, 120),
+      uploadedBy: input.uploadedBy || '',
+      uploadedAt: new Date().toISOString(),
+    });
     await order.save();
 
     return { id: order.orderNumber, _id: order._id.toString(), photos: fieldPhotos(order) };
@@ -89,7 +99,11 @@ export class OrderMediaService {
       ];
     }
 
-    const orders = await Order.find(orderFilter).sort({ createdAt: 1 }).lean();
+    let orders = await Order.find(orderFilter).sort({ createdAt: 1 }).lean();
+    if (currentUser?.role === 'Installer' || currentUser?.role === 'Photographer') {
+      const lastDay = fieldLastDay((await getReschedulePolicy()).timezone);
+      orders = orders.filter((o: any) => inFieldWindow(o, lastDay));
+    }
     const orderedWarehouses = query.warehouseId
       ? [
           ...warehouses.filter((w: any) => w._id.toString() === query.warehouseId),

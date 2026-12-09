@@ -4,8 +4,9 @@ import { generateItemId } from './inventory.codes';
 import { AppError } from '../../utils/apiError';
 import { NotificationService } from '../notification/notification.service';
 import { Order } from '../order/order.model';
-import { isOrderVisibleToUser } from '../order/order.service';
+import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
 import { isFieldUser } from '../order/order.workflow';
+import { inventoryDetailsFor, processQueueItem, reverseDecision } from './return.decision';
 
 const CONDITIONS = ['reusable', 'repair', 'damaged', 'scrap', 'new_item'];
 
@@ -30,10 +31,11 @@ export class InventoryReturnService {
     }
 
     const records = await ReturnRecord.find(filter).sort({ createdAt: -1 }).lean();
+    const detailsOf = await inventoryDetailsFor(records);
     const mapped = records.map((r: any) => ({
       id: r._id.toString(),
       _id: r._id.toString(),
-      inventoryId: r.inventoryId || '',
+      ...detailsOf(r), // category, owner, barcode, serialNo, warehouse and the linked inventoryId
       itemName: r.itemName,
       name: r.itemName,
       orderId: r.orderId || '',
@@ -46,6 +48,10 @@ export class InventoryReturnService {
       recoveredFrom: r.recoveredFrom || r.orderId || 'Field Pickup',
       recoveredBy: r.recoveredBy || 'Field Technician',
       inspectionNotes: r.inspectionNotes || '',
+      decisionNotes: r.decisionNotes || '',
+      repairCost: r.repairCost || 0,
+      shelfLocation: r.shelfLocation || '',
+      history: (r.history || []).map((h: any) => ({ at: h.at, by: h.by, action: h.action, fromStatus: h.fromStatus, toStatus: h.toStatus, notes: h.notes || '' })),
       createdAt: r.createdAt ? new Date(r.createdAt).toISOString().split('T')[0] : '',
     }));
 
@@ -60,6 +66,37 @@ export class InventoryReturnService {
     };
 
     return { records: mapped, stats };
+  }
+
+  /**
+   * What a technician can log a return for: their Removal orders, each with the items expected back (the signs, posts and
+   * lockbox installed at that address: the pull list of the install it removes, else the removal's own pull list).
+   */
+  static async getExpectedReturns(user?: any) {
+    const scope = await buildScopeClause(user);
+    const removals: any[] = await Order.find({ type: 'Removal', status: { $ne: 'Cancelled' }, ...(scope || {}) })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    const installNumbers = removals.map((o) => o.specifications?.existingOrderNumber).filter(Boolean);
+    const installs: any[] = installNumbers.length ? await Order.find({ orderNumber: { $in: installNumbers } }).select('orderNumber pullList').lean() : [];
+    const installBy = new Map(installs.map((i) => [i.orderNumber, i.pullList || []]));
+    const lists = removals.map((o) => {
+      const own: any[] = o.pullList || [];
+      return (own.length ? own : installBy.get(o.specifications?.existingOrderNumber) || []) as any[];
+    });
+    const names = [...new Set(lists.flat().map((i) => String(i.product || '').trim()).filter(Boolean))];
+    const inv: any[] = names.length ? await Inventory.find({ product: { $in: names } }).select('product itemId').lean() : [];
+    const invBy = new Map(inv.map((d) => [String(d.product).trim().toLowerCase(), String(d._id)]));
+    return removals.map((o, n) => ({
+      orderId: o.orderNumber,
+      type: o.type,
+      status: o.status,
+      address: o.address,
+      items: lists[n]
+        .filter((i) => i.product)
+        .map((i) => ({ product: i.product, quantity: Number(i.quantity) || 1, imageUrl: i.imageUrl || '', inventoryId: invBy.get(String(i.product).trim().toLowerCase()) || '' })),
+    }));
   }
 
   static async createReturn(payload: any, user?: any) {
@@ -160,39 +197,11 @@ export class InventoryReturnService {
     return { ...record.toObject(), id: String(record._id) };
   }
 
-  static async processQueueItem(id: string, payload: { status?: string; notes?: string; condition?: string }) {
-    const record = await ReturnRecord.findById(id);
-    if (!record) throw new AppError('Return record not found.', 404);
+  static processQueueItem(id: string, payload: any, user?: any) {
+    return processQueueItem(id, payload || {}, user);
+  }
 
-    const wasRestored = record.status === 'Restored & Added to Inventory';
-    if (payload.status) record.status = payload.status as any;
-    if (payload.condition) record.condition = payload.condition as any;
-    if (payload.notes !== undefined) record.inspectionNotes = payload.notes;
-    await record.save();
-
-    if (payload.status === 'Restored & Added to Inventory' && !wasRestored) {
-      if (record.inventoryId && record.inventoryId.match(/^[0-9a-fA-F]{24}$/)) {
-        const inv = await Inventory.findById(record.inventoryId);
-        if (inv) {
-          inv.available += record.quantity || 1;
-          inv.total = inv.available + inv.installed;
-          inv.history = [
-            {
-              id: `hist-${Date.now()}`,
-              date: new Date().toISOString().split('T')[0],
-              status: 'In Stock',
-              address: inv.location || 'Warehouse',
-              agent: inv.owner,
-              notes: `Queue restored (+${record.quantity || 1})`,
-            },
-            ...(inv.history || []),
-          ];
-          await inv.save();
-        }
-      }
-    }
-
-    return record;
+  static reverseDecision(id: string, reason: string, user?: any) {
+    return reverseDecision(id, reason, user);
   }
 }
-

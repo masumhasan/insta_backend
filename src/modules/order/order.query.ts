@@ -76,7 +76,7 @@ export function dateRangeClause(q: IListQuery): Record<string, any> | null {
 }
 
 /** Runs the list query: filter, derived due date, optional date range, sort (missing dates last) and paging. */
-export async function listOrders(filter: Record<string, any>, q: IListQuery, skip: number, limit: number) {
+export async function listOrders(filter: Record<string, any>, q: IListQuery, skip: number, limit: number, derivedMatch?: Record<string, any> | null) {
   const field = SORT_FIELDS[String(q.sortBy || '')] || 'createdAt';
   const dir = String(q.sortDir || '').toLowerCase() === 'asc' ? 1 : -1;
   const range = dateRangeClause(q);
@@ -84,6 +84,7 @@ export async function listOrders(filter: Record<string, any>, q: IListQuery, ski
   const [result] = await Order.aggregate([
     { $match: filter },
     { $addFields: { dueAt: DUE_AT } },
+    ...(derivedMatch ? [{ $match: derivedMatch }] : []),
     ...(range ? [{ $match: range }] : []),
     { $addFields: { _sortMissing: { $cond: [{ $in: [{ $ifNull: [`$${field}`, null] }, [null, '']] }, 1, 0] } } },
     {
@@ -94,4 +95,24 @@ export async function listOrders(filter: Record<string, any>, q: IListQuery, ski
     },
   ]).collation({ locale: 'en', strength: 2, numericOrdering: true });
   return { orders: (result?.rows || []) as any[], total: Number(result?.total?.[0]?.n) || 0 };
+}
+
+/**
+ * What a field technician may see: orders due up to the end of "today" in the business time zone, and from 9 pm on,
+ * tomorrow's too. Orders with no calendar date (Standard / Rush / ASAP) and past-due ones always stay.
+ */
+export function fieldLastDay(timezone: string, now = new Date()): Date {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' }).formatToParts(now);
+  const p = (t: string) => Number(parts.find((x) => x.type === t)?.value);
+  return new Date(Date.UTC(p('year'), p('month') - 1, p('day') + (p('hour') >= 21 ? 1 : 0)));
+}
+
+export const fieldVisibleClause = (lastDay: Date): Record<string, any> => ({ $or: [{ dueAt: null }, { dueAt: { $lte: lastDay } }] });
+
+/** Same rule for an order already in memory (the route plan). */
+export function inFieldWindow(o: any, lastDay: Date): boolean {
+  const m = String(o.dueDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/) || String(o.dueDate || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const iso = String(o.dueDate || '').match(/^\d{4}-/);
+  const due = !m ? null : iso ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : Date.UTC(+m[3], +m[1] - 1, +m[2]);
+  return due === null || due <= lastDay.getTime();
 }
