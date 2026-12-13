@@ -151,3 +151,37 @@ export async function prepaidHistory(userId: string) {
     date: r.createdAt,
   }));
 }
+
+/**
+ * Admin only: removes a balance line that was entered by mistake and takes its effect back out of the balance (and out of
+ * the running balance shown on the later lines). Only "Funds added" / adjustment lines can go: order and refund lines belong
+ * to an order. A top-up that has already been spent cannot be removed (409), so the balance never goes below zero.
+ */
+export async function removePrepaidEntry(userId: string, entryId: string) {
+  if (!OBJECT_ID.test(userId) || !OBJECT_ID.test(entryId)) throw new AppError('Invalid id.', 400);
+  const entry: any = await PrepaidEntry.findOne({ _id: entryId, userId }).lean();
+  if (!entry) throw new AppError('Balance record not found.', 404);
+  if (!['top_up', 'adjustment'].includes(entry.type)) {
+    throw new AppError('Order and refund lines belong to an order. Cancel or refund the order instead.', 409);
+  }
+  const cents = Number(entry.amountCents) || 0;
+  const updated = await User.findOneAndUpdate({ _id: userId, prepaidBalanceCents: { $gte: cents } }, { $inc: { prepaidBalanceCents: -cents } });
+  if (!updated) throw new AppError('Part of this amount has already been spent on orders, so the record cannot be removed.', 409);
+  const removed = await PrepaidEntry.deleteOne({ _id: entryId });
+  if (!removed.deletedCount) {
+    // Someone else removed it at the same moment: put our change back.
+    await User.updateOne({ _id: userId }, { $inc: { prepaidBalanceCents: cents } });
+    throw new AppError('Balance record not found.', 404);
+  }
+  await PrepaidEntry.updateMany({ userId, createdAt: { $gt: entry.createdAt } }, { $inc: { balanceAfterCents: -cents } });
+  return { ...(await billingOptions(userId)), history: await prepaidHistory(userId) };
+}
+
+/** Puts money back on a customer's balance (a cancelled order that was paid from it) and records the line. Returns the new balance in dollars. */
+export async function refundPrepaid(accountId: string, amount: number, orderNumber: string, by: string): Promise<number> {
+  const cents = toCents(amount);
+  const updated: any = await User.findOneAndUpdate({ _id: accountId }, { $inc: { prepaidBalanceCents: cents } }, { new: true }).select('prepaidBalanceCents').lean();
+  if (!updated) throw new AppError('The prepaid account for this order no longer exists.', 409);
+  await record(accountId, 'refund', cents, updated.prepaidBalanceCents, { orderNumber, by, note: 'Order cancelled' });
+  return dollars(updated.prepaidBalanceCents);
+}

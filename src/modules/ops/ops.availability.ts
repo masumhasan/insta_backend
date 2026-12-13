@@ -159,6 +159,6 @@ export async function assertMediaSlotFree(date: string, slot: string, durationMi
 }
 
 export const getMediaAvailabilityHandler = asyncHandler(async (req: Request, res: Response) => {
-  const data = await getMediaAvailability({ date: req.query.date, durationMinutes: req.query.durationMinutes ?? req.query.duration });
+  const data = await getMediaAvailability({ date: req.query.date, durationMinutes: req.query.durationMinutes ?? req.query.duration, excludeOrderId: req.query.excludeOrderId ? String(req.query.excludeOrderId) : undefined });
   return ApiResponse.success(res, 200, 'Media availability computed', data);
 });

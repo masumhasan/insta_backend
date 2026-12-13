@@ -153,6 +153,7 @@ export class UserService {
     office?: string;
     brokerage?: string;
     brokerageId?: string;
+    officeId?: string;
     staffRole?: string;
     parentAgentId?: string;
     agentIds?: string[];
@@ -186,6 +187,9 @@ export class UserService {
     // Staff can link a new assistant to several agents/offices at once (the first is the main one).
     const links: any = { role: canonicalRole };
     if (isStaff(actor)) await applyLinks(links, payload);
+    // Staff can also put a new agent straight into an office (validated; fills the office name too).
+    const officeLink: any = { role: canonicalRole };
+    if (isStaff(actor) && payload.officeId) await applyStaffProfileFields(officeLink, { officeId: payload.officeId });
     const generated = payload.password ? '' : randomBytes(9).toString('base64url');
     const tempPassword = payload.password || generated;
     const user = await User.create({
@@ -196,7 +200,8 @@ export class UserService {
       phone: payload.phone || '',
       address: payload.address || '',
       company: payload.company || 'Instapost',
-      office: payload.office || '',
+      office: officeLink.office || payload.office || '',
+      officeId: officeLink.officeId || '',
       brokerage: brokerageLink.brokerage || payload.brokerage || '',
       brokerageId: brokerageLink.brokerageId || '',
       staffRole: payload.staffRole || '',

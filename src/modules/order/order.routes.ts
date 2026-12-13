@@ -25,6 +25,7 @@ import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middlew
 import { getOrderNotes, addOrderNote } from './order.notes';
 import { addExtraCharge } from './order.extraCharge';
 import { deleteOrder } from './order.delete';
+import { addPhotoTag, getPhotoTags, setPhotoCategory } from './order.photoTags';
 import { transferInstalledOrders } from './order.transfer';
 import { markProductionComplete, respondDesignApproval, uploadDesignProof } from './order.designApproval.controller';
 
@@ -36,6 +37,10 @@ router.get('/', getOrders);
 router.get('/route-plan', getRoutePlan);
 router.get('/pricing', getPricing);
 router.get('/coupon-preview', previewCoupon);
+// Photo tags are shared by every portal; the field roles that upload photos can add new ones.
+const photoRoles = authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Office Manager');
+router.get('/photo-tags', getPhotoTags);
+router.post('/photo-tags', photoRoles, addPhotoTag);
 router.get('/revenue', authorizeRoles('Admin', 'Sign company', 'Office Manager'), getRevenue);
 router.post('/import-csv', authorizeRoles('Admin', 'Sign company', 'Office Manager'), importCsvOrders);
 // Move installed properties between offices / agents (staff only; see order.transfer.ts).
@@ -78,6 +83,7 @@ router.post(
   uploadImage.any(),
   addPhoto
 );
+router.patch('/:id/photo', photoRoles, setPhotoCategory);
 router.delete(
   '/:id/photo',
   authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Office Manager'),

@@ -56,6 +56,11 @@ function changeRows(order: Orderish, rows: Row[]): Row[] {
   const s = order.specifications || {};
   // Every item the change touches (a new lockbox, a panel or rider to swap) is one line with the condition of what comes off.
   const out: Row[] = rows.map((r) => base(String(r.id), String(r.product || 'Item'), { kind: 'change', condition: 'reusable', note: String(r.instruction || ''), owner: r.owner || '', imageUrl: r.imageUrl || '', checked: !!r.checked, checkedAt: r.checkedAt || '', checkedBy: r.checkedBy || '' }));
+  // The pieces of the original install the customer marked "to change" in the Sign Visualizer.
+  (Array.isArray(s.changePieces) ? s.changePieces : []).slice(0, 20).forEach((p: any, i: number) => {
+    const n = Number(p?.post) || 1;
+    out.push(base(`change-piece-${i}`, String(p?.name || p?.slotName || 'Sign piece'), { kind: 'change', condition: 'reusable', note: `Change the ${p?.slotName || 'piece'}${n > 1 ? ` on post ${n}` : ''}`, imageUrl: String(p?.image || '') }));
+  });
   if (String(s.lockboxCode || '').trim()) out.push(base('change-lockbox', 'Lockbox Check', { kind: 'change', condition: 'reusable', note: `Verify code ${String(s.lockboxCode).trim()} & placement` }));
   if (String(s.notes || '').trim()) out.push(base('change-notes', 'Requested Change', { kind: 'change', condition: 'reusable', note: String(s.notes).trim() }));
   return out.length ? out : [base('change-notes', 'Requested Change', { kind: 'change', condition: 'reusable', note: 'See the order notes' })];

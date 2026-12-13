@@ -6,6 +6,7 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { isSelf } from './user.policy';
 import { customerStats, statsOf } from './user.stats';
+import { resetUserPassword } from './user.password';
 
 const actorOf = (req: Request) => (req as any).user;
 
@@ -61,4 +62,9 @@ export const getUserStats = asyncHandler(async (req: Request, res: Response) => 
 export const addCrmNote = asyncHandler(async (req: Request, res: Response) => {
   const result = await UserService.addCrmNote(req.params.id as string, req.body, actorOf(req));
   return ApiResponse.success(res, 201, 'CRM note added successfully', result);
+});
+
+export const resetPassword = asyncHandler(async (req: Request, res: Response) => {
+  const result = await resetUserPassword(req.params.id as string, req.body?.password, actorOf(req));
+  return ApiResponse.success(res, 200, 'Password updated', result);
 });

@@ -12,6 +12,7 @@ import {
   addCrmNote,
   getUserStats,
   getMyAgents,
+  resetPassword,
 } from './user.controller';
 
 const router = Router();
@@ -28,6 +29,7 @@ router.patch('/:id/approve', authorizeRoles(...STAFF_ROLES), approveUser);
 router.post('/:id/team-lead-request', requestTeamLead);
 router.patch('/:id/team-lead-decision', authorizeRoles(...STAFF_ROLES), decideTeamLead);
 router.post('/:id/crm-notes', authorizeRoles(...STAFF_ROLES), addCrmNote);
+router.post('/:id/reset-password', resetPassword);
 router.delete('/:id', deleteUser);
 
 export const userRoutes = router;

@@ -18,11 +18,13 @@ import { assertBusinessDay } from './order.businessDays';
 import { renewalsForOrder } from './order.renewal';
 import { listOrders, fieldVisibleClause, fieldLastDay } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
-import { prepareMediaOrder } from './order.mediaBooking';
+import { applyMediaReschedule, prepareMediaOrder } from './order.mediaBooking';
+import { refundOnCancel, syncCancelInvoice } from './order.cancel';
 import { priceOtherServices } from './order.otherServices';
 import { assertBillingAllowed } from './order.billing';
 import { withPullBarcodes } from './order.pullBarcodes';
 import { withChecklists } from './order.checklist';
+import { withLatestChange } from './order.installs';
 import { linkedAgentIds } from '../user/user.links';
 import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
 
@@ -36,6 +38,8 @@ export interface IGetOrdersQuery {
   installerEmail?: string;
   installerName?: string;
   agent?: string;
+  /** One account id: that person's orders only (staff profile "View Orders"). */
+  agentId?: string;
   address?: string;
   parentAgentId?: string;
   searchQuery?: string;
@@ -49,6 +53,8 @@ export interface IGetOrdersQuery {
   sortDir?: string;
   page?: string | number;
   limit?: string | number;
+  /** "1": add the newest change request to each row (`latestChange`), see order.installs.ts. */
+  latestChange?: string;
 }
 
 /**
@@ -154,7 +160,7 @@ const syncInstallFromRemoval = async (removal: any) => {
   const ref = String(removal.specifications?.existingOrderId || removal.specifications?.existingOrderNumber || '');
   if (!ref) return;
   const install = await Order.findOne({
-    type: 'Installation',
+    type: { $in: ['Installation', 'For Sale Directionals', 'Open House Services'] },
     $or: [{ _id: /^[0-9a-fA-F]{24}$/.test(ref) ? ref : null }, { orderNumber: ref }],
   });
   if (!install) return;
@@ -318,6 +324,17 @@ export class OrderService {
       filter.agent = { $regex: escapeRegex(query.agent.trim()), $options: 'i' };
     }
 
+    // One person's orders only (profile "View Orders"): by account id, plus older rows that only stored the exact name.
+    if (query.agentId && /^[0-9a-fA-F]{24}$/.test(String(query.agentId))) {
+      const owner: any = await User.findById(query.agentId).select('name').lean();
+      andClauses.push({
+        $or: [
+          { agentId: String(query.agentId) },
+          ...(owner?.name ? [{ agentId: { $in: ['', null] }, agent: { $regex: `^${escapeRegex(owner.name.trim())}$`, $options: 'i' } }] : []),
+        ],
+      });
+    }
+
     if (query.address && String(query.address).trim()) {
       filter.address = { $regex: escapeRegex(String(query.address).trim()), $options: 'i' };
     }
@@ -362,8 +379,9 @@ export class OrderService {
     const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, fieldWindow);
 
     const formatted = await withPullBarcodes(await withChecklists(orders.map((o: any) => formatOrder(o))));
+    const rows = orders.map((o: any, i: number) => ({ ...formatted[i], nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) }));
     return {
-      orders: orders.map((o: any, i: number) => ({ ...formatted[i], nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) })),
+      orders: query.latestChange === '1' ? await withLatestChange(rows) : rows,
       meta: {
         page,
         limit,
@@ -598,6 +616,7 @@ export class OrderService {
     } else if (isStaff(currentUser)) {
       const note = assertStaffStatusChange(order, payload);
       if (note) order.notes = [order.notes, `[${formatUsDate(new Date())}] Completed by ${currentUser?.name || 'staff'}: ${note}`].filter(Boolean).join('\n');
+      await applyMediaReschedule(order, payload);
     } else {
       payload = { ...payload };
       // Ignored (not rejected) so full-object edit forms keep working.
@@ -641,7 +660,14 @@ export class OrderService {
       order.specifications = { ...(order.specifications || {}), ...payload.specifications };
     }
 
+    // Staff cancelling a paid order refund the customer (minus an optional cancellation fee) before the cancel is saved (order.cancel.ts).
+    const cancelling = isStaff(currentUser) && /^cancell?ed$/i.test(String(payload.status || '')) && !/^cancell?ed$/i.test(String(prevStatus || ''));
+    const cancellation = cancelling ? await refundOnCancel(order, payload.cancellationFee, currentUser?.name || 'Staff') : undefined;
+    if (cancellation && (cancellation.fee > 0 || cancellation.refunded > 0)) {
+      order.notes = [order.notes, `[${formatUsDate(new Date())}] Cancelled by ${currentUser?.name || 'staff'}. Refunded $${cancellation.refunded.toFixed(2)}, cancellation fee $${cancellation.fee.toFixed(2)}.`].filter(Boolean).join('\n');
+    }
     await order.save();
+    if (cancellation) await syncCancelInvoice(order);
     if (payload.status && payload.status !== prevStatus) await syncInstallFromRemoval(order);
     // A finished field step earns the installer their per-service payout (Settings > Installer Charge).
     if (payload.status && payload.status !== prevStatus && ['Installed', 'Removed', 'Completed'].includes(order.status)) {
@@ -667,7 +693,7 @@ export class OrderService {
         });
       }
     }
-    return { ...formatOrder(order.toObject()), nextStatuses: nextStatuses(order, currentUser), canReschedule: canRescheduleFor(order, currentUser, await getReschedulePolicy()) };
+    return { ...formatOrder(order.toObject()), nextStatuses: nextStatuses(order, currentUser), canReschedule: canRescheduleFor(order, currentUser, await getReschedulePolicy()), ...(cancellation ? { cancellation } : {}) };
   }
 
   static async assignInstaller(

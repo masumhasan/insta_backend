@@ -36,3 +36,19 @@ export async function prepareMediaOrder(payload: any, currentUser: any): Promise
   };
   return media.subtotal;
 }
+
+/**
+ * Staff move a Media Services appointment (`specifications.appointmentDate` + `appointmentSlot`): the new time is
+ * re-checked against live availability (the order's own slot does not block itself) and the order's date fields follow.
+ * A Rush / ASAP due date stays as it is. Mutates and returns `payload`; a payload without a new appointment is untouched.
+ */
+export async function applyMediaReschedule(order: any, payload: any): Promise<void> {
+  const specs = payload.specifications || {};
+  if (order.type !== 'Media Services' || !specs.appointmentDate || !specs.appointmentSlot) return;
+  const date = String(specs.appointmentDate).trim();
+  if (!ISO_DATE.test(date)) throw new AppError('Choose an appointment date for the media shoot.', 400);
+  const slot = await assertMediaSlotFree(date, String(specs.appointmentSlot), Number(order.onsiteDuration) || 60, String(order._id));
+  payload.appointmentTime = `${date} ${slot}`;
+  payload.specifications = { ...specs, appointmentDate: date, appointmentSlot: slot };
+  if (!/^(rush|asap)$/i.test(String(order.dueDate || ''))) payload.dueDate = date;
+}
