@@ -40,9 +40,8 @@ const TABLES: Record<string, Table> = {
 
 const NEEDS_PROOF_PHOTO = ['Installed', 'Removed', 'Completed'];
 const NEEDS_VERIFIED_PULL = ['Installed', 'Completed'];
-const NEEDS_REASON = ['On Hold', 'Delayed by Weather'];
+const PAUSED = ['On Hold', 'Delayed by Weather'];
 
-/** The statuses this user may move the order to right now (empty for roles that are not field staff). */
 /**
  * Queue status of a new or unassigned order, matching the TABLES above: installs go up, removals come down,
  * every other type is a single visit with no direction.
@@ -56,8 +55,14 @@ export const scheduledStatusFor = (type: string): string => pendingStatusFor(typ
 /** "Assigned ..." is the old name of "Scheduled ..." (orders saved before the status flow was simplified). */
 export const normalizeStatus = (status?: string): string => String(status ?? '').replace(/^Assigned/, 'Scheduled');
 
-export const nextStatuses = (order: any, user?: { role?: string }): string[] =>
-  isFieldUser(user) ? TABLES[order?.type]?.[normalizeStatus(order?.status)] ?? [] : [];
+/**
+ * What a technician may do: finish the job (Installed / Removed / Completed). They never pause an order, and a paused
+ * one (On Hold / Delayed by Weather) is the sign company's until it is released back into the queue.
+ */
+const fieldMoves = (order: any): string[] =>
+  PAUSED.includes(order?.status) ? [] : (TABLES[order?.type]?.[normalizeStatus(order?.status)] ?? []).filter((s) => !PAUSED.includes(s));
+
+export const nextStatuses = (order: any, user?: { role?: string }): string[] => (isFieldUser(user) ? fieldMoves(order) : []);
 
 /** Custom-print orders (order.designApproval.ts): approved design -> "In Production" -> "Ready to Install" -> dispatch. */
 export const IN_PRODUCTION = 'In Production';
@@ -82,9 +87,9 @@ export function assertDispatchAllowed(order: any) {
 }
 
 /** Throws when a field user's status change breaks the workflow. Returns the note to append to the order. */
-export function assertFieldStatusChange(order: any, payload: { status?: string; statusNote?: string }): string {
+export function assertFieldStatusChange(order: any, payload: { status?: string; statusNote?: string }, onBehalf = false): string {
   const next = normalizeStatus(payload.status);
-  const allowed = TABLES[order.type]?.[normalizeStatus(order.status)] ?? [];
+  const allowed = onBehalf ? TABLES[order.type]?.[normalizeStatus(order.status)] ?? [] : fieldMoves(order);
   if (!allowed.includes(next)) {
     throw new AppError(
       allowed.length
@@ -98,18 +103,14 @@ export function assertFieldStatusChange(order: any, payload: { status?: string; 
   }
   const pull: any[] = Array.isArray(order.pullList) ? order.pullList : [];
   if (NEEDS_VERIFIED_PULL.includes(next) && pull.some((i) => !i.checked)) {
-    throw new AppError(`Verify every item on the pull list (${pull.filter((i) => !i.checked).length} left) before marking the order ${next}.`, 400);
+    throw new AppError(`Verify every item on the checklist (${pull.filter((i) => !i.checked).length} left) before marking the order ${next}.`, 400);
   }
-  const note = String(payload.statusNote || '').trim();
-  if (NEEDS_REASON.includes(next) && note.length < 3) {
-    throw new AppError(`Add a short reason before marking the order ${next}.`, 400);
-  }
-  return note;
+  return String(payload.statusNote || '').trim();
 }
 
 export const WEATHER_DELAY = 'Delayed by Weather';
-// Printing and media orders run their own production / delivery pipelines (no automatic steps), so staff keep moving those by hand.
-const MANUAL_PIPELINES = ['Sign Printing', 'Media Services'];
+// Printing orders run their own production pipeline (no automatic steps), so staff keep moving those by hand. Media Services follow the normal flow: only Weather Delay, Cancel and completion.
+const MANUAL_PIPELINES = ['Sign Printing'];
 const FIELD_DONE = ['Installed', 'Removed', 'Completed'];
 
 /** Status an order returns to when a weather delay is lifted: scheduled if it has a technician, otherwise pending. */
@@ -132,7 +133,7 @@ export function assertStaffStatusChange(order: any, payload: { status?: string; 
   if (!next || next === normalizeStatus(order.status) || MANUAL_PIPELINES.includes(order.type)) return '';
   if (/^cancell?ed$/i.test(next) || next === WEATHER_DELAY) return '';
   if (order.status === WEATHER_DELAY && next === resumedStatusFor(order)) return '';
-  if (FIELD_DONE.includes(next) && (TABLES[order.type]?.[normalizeStatus(order.status)] ?? []).includes(next)) return assertFieldStatusChange(order, payload);
+  if (FIELD_DONE.includes(next) && (TABLES[order.type]?.[normalizeStatus(order.status)] ?? []).includes(next)) return assertFieldStatusChange(order, payload, true);
   throw new AppError(
     'Order statuses update automatically. You can only mark an order Delayed by Weather, cancel it, or complete it for the technician once it is scheduled and assigned.',
     403

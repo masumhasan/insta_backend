@@ -180,11 +180,18 @@ export class OrderLifecycleService {
    * Pull list: the warehouse/installer verifies every item for an order, then marks it Ready for Install.
    * Readiness is its own flag (it never overwrites the order status) and is cleared again if an item is un-verified.
    */
-  static async updatePullList(
-    id: string,
-    payload: { pullList?: any[]; readyForInstall?: boolean; missingItems?: string[] },
-    user?: any
-  ) {
+  static async updatePullList(id: string, payload: { pullList?: any[]; readyForInstall?: boolean; missingItems?: string[] }, user?: any) {
+    // Ticking saves the whole checklist, so two quick ticks can collide on the document version: retry on the fresh copy instead of failing.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await OrderLifecycleService.applyPullList(id, payload, user);
+      } catch (e: any) {
+        if (e?.name !== 'VersionError' || attempt >= 3) throw e?.name === 'VersionError' ? new AppError('The checklist was changed at the same time. Please tick the item again.', 409) : e;
+      }
+    }
+  }
+
+  private static async applyPullList(id: string, payload: { pullList?: any[]; readyForInstall?: boolean; missingItems?: string[] }, user?: any) {
     const order = await findOrderOrThrow(id);
     if (user && !(await isOrderVisibleToUser(order, user))) throw new AppError('Access forbidden for this order.', 403);
 
@@ -239,7 +246,7 @@ export class OrderLifecycleService {
     const missing = (order.missingItems || []).length;
 
     if (payload.readyForInstall === true) {
-      if (list.length === 0) throw new AppError('This order has no pull list items.', 400);
+      if (list.length === 0) throw new AppError('This order has no checklist items.', 400);
       if (unverified > 0) throw new AppError(`Verify every item first (${unverified} still to verify).`, 400);
       if (missing > 0) throw new AppError('Resolve the items flagged missing before marking the order ready.', 400);
       order.pullReadyAt = new Date();
@@ -300,7 +307,7 @@ export class OrderLifecycleService {
     const target = list.find((i) => !i.checked && same(i));
     if (!target) {
       throw new AppError(
-        list.some(same) ? `"${inv.product}" is already verified on this order.` : `"${inv.product}" is not on this order's pull list.`,
+        list.some(same) ? `"${inv.product}" is already verified on this order.` : `"${inv.product}" is not on this order's checklist.`,
         list.some(same) ? 409 : 404
       );
     }

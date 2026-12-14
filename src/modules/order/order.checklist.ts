@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { Inventory } from '../inventory/inventory.model';
 import { ServiceItem } from '../catalog/service.model';
 import { Package } from '../catalog/package.model';
+import { postTypeLayouts } from '../inventory/inventory.postTypes';
+import { layoutOfPost } from '../inventory/inventory.plyRules';
 import { Order } from './order.model';
 
 /**
@@ -23,9 +25,37 @@ const POST_PARTS: [string, string, number][] = [
   ['Company Badge', 'companyBadge', 1],
   ['Metal Stake', 'metalStake', 1],
 ];
-const isPost = (r: Row) => (Array.isArray(r.hardware) && r.hardware.length > 0) || (/\bpost\b|signpost/i.test(String(r.product || '')) && !/rider|panel|lockbox/i.test(String(r.product || '')));
 const baseName = (s: unknown) => String(s || '').replace(/^Post \d+ · /, '').trim();
 const money = (v: unknown) => (Number.isFinite(parseFloat(String(v))) ? Math.max(0, parseFloat(String(v))) : 0);
+
+// Only a Hanging Post has the 6-part hardware check (Slider and other posts do not). Install rows of a post are `post<n>-<inventory id>`.
+const POST_ROW = /^post\d+-([0-9a-f]{24})$/i;
+const postName = (s: unknown) => /\bpost\b|signpost/i.test(String(s || '')) && !/rider|panel|lockbox/i.test(String(s || ''));
+const hardwareOfPost = (costs: Row = {}): Row[] => POST_PARTS.map(([name, key, n]) => ({ name, qty: n, checked: false, missing: false, cost: money(costs[key]) * n, reason: '', condition: 'reusable' }));
+
+/** Ids of the rows that are Hanging Posts: decided by the post's Sign Visualizer layout in inventory, else by "Hanging" in its name (any size wording: 6 ft, 6 foot, 6). */
+async function hangingRowIds(rows: Row[]): Promise<Set<string>> {
+  const oids = rows.map((r) => POST_ROW.exec(String(r.id))?.[1]).filter(Boolean) as string[];
+  const [inv, layouts] = oids.length ? await Promise.all([Inventory.find({ _id: { $in: oids } }).select('product visualizerLayout').lean(), postTypeLayouts()]) : [[], new Map<string, string>()];
+  const layoutById = new Map((inv as any[]).map((p) => [String(p._id), layoutOfPost(p, layouts)]));
+  const out = new Set<string>();
+  for (const r of rows) {
+    const layout = layoutById.get(POST_ROW.exec(String(r.id))?.[1] || '');
+    if (layout ? layout === 'Hanging Post' : postName(r.product) && /hanging/i.test(String(r.product))) out.add(String(r.id));
+  }
+  return out;
+}
+
+/** A new sign install keeps its form rows; Hanging Post rows get the hardware check, other posts have none. */
+async function installRows(stored: Row[]): Promise<Row[] | null> {
+  if (!stored.some((r) => POST_ROW.test(String(r.id)))) return null;
+  const hanging = await hangingRowIds(stored);
+  return stored.map((r) => {
+    if (!POST_ROW.test(String(r.id))) return r;
+    if (!hanging.has(String(r.id))) return { ...r, kind: 'item', hardware: [] };
+    return { ...r, kind: 'post', hardware: Array.isArray(r.hardware) && r.hardware.length ? r.hardware : hardwareOfPost() };
+  });
+}
 const base = (id: string, product: string, extra: Row = {}): Row => ({ id, product, quantity: 1, owner: '', location: '', instruction: '', checked: false, kind: 'item', ...extra });
 const addonRows = (list: unknown): Row[] =>
   (Array.isArray(list) ? list : [])
@@ -33,12 +63,20 @@ const addonRows = (list: unknown): Row[] =>
     .filter((a) => a.name)
     .map((a) => base(`addon-${a.id}`, a.name, { kind: 'addon', group: 'Add-On Services', groupNote: 'Selected by Agent' }));
 
-function signRows(rows: Row[], specs: any): Row[] {
+/** One tick per sign; each line shows the barcode of its inventory unit (the available units in order, blank when the item has none). */
+async function signRows(rows: Row[], specs: any): Promise<Row[]> {
+  const oid = (b: Row) => /^sign-([0-9a-f]{24})$/i.exec(String(b.id))?.[1];
+  const oids = rows.map(oid).filter(Boolean) as string[];
+  const names = rows.map((b) => String(b.product || '').trim()).filter(Boolean);
+  const inv: any[] = rows.length ? await Inventory.find({ $or: [{ _id: { $in: oids } }, { product: { $in: names } }] }).select('product units.unitId units.barcode units.customBarcode units.status').lean() : [];
   const out: Row[] = [];
   for (const b of rows) {
+    const d = inv.find((x) => String(x._id) === oid(b)) || inv.find((x) => String(x.product || '').trim().toLowerCase() === String(b.product || '').trim().toLowerCase());
+    const units = (d?.units || []).filter((u: any) => !u.status || u.status === 'Available');
     const n = Math.max(1, Math.min(50, Number(b.quantity) || 1));
     for (let i = 1; i <= n; i++) {
-      out.push(base(`${b.id}-${i}`, n > 1 ? `${b.product} #${i}` : String(b.product || 'Sign'), { owner: b.owner || '', instruction: b.instruction || '', imageUrl: b.imageUrl || '', kind: 'sign', group: String(b.product || 'Signs'), groupImage: b.imageUrl || '', checked: !!b.checked }));
+      const u = units[i - 1];
+      out.push(base(`${b.id}-${i}`, n > 1 ? `${b.product} #${i}` : String(b.product || 'Sign'), { itemId: b.itemId || '', unitCode: u ? u.customBarcode || u.barcode || u.unitId || '' : '', owner: b.owner || '', instruction: b.instruction || '', imageUrl: b.imageUrl || '', kind: 'sign', group: String(b.product || 'Signs'), groupImage: b.imageUrl || '', checked: !!b.checked }));
     }
   }
   return [...out, ...addonRows(specs?.addons)];
@@ -47,7 +85,7 @@ function signRows(rows: Row[], specs: any): Row[] {
 function otherRows(specs: any): Row[] {
   const services = (Array.isArray(specs?.services) ? specs.services : []).filter((s: any) => s?.name);
   return [
-    ...services.map((s: any) => base(`other-${s.id}`, String(s.name), { kind: 'service', group: 'Requested Services', groupNote: String(specs?.notes || '') })),
+    ...services.map((s: any) => base(`other-${s.id}`, String(s.name), { kind: 'service', group: 'Requested Services', groupNote: String(specs?.notes || '').trim() })),
     ...addonRows(specs?.addons),
   ];
 }
@@ -55,30 +93,38 @@ function otherRows(specs: any): Row[] {
 function changeRows(order: Orderish, rows: Row[]): Row[] {
   const s = order.specifications || {};
   // Every item the change touches (a new lockbox, a panel or rider to swap) is one line with the condition of what comes off.
-  const out: Row[] = rows.map((r) => base(String(r.id), String(r.product || 'Item'), { kind: 'change', condition: 'reusable', note: String(r.instruction || ''), owner: r.owner || '', imageUrl: r.imageUrl || '', checked: !!r.checked, checkedAt: r.checkedAt || '', checkedBy: r.checkedBy || '' }));
+  const out: Row[] = rows.map((r) => base(String(r.id), String(r.product || 'Item'), { kind: 'change', condition: 'reusable', note: String(r.instruction || ''), itemId: r.itemId || '', owner: r.owner || '', imageUrl: r.imageUrl || '', checked: !!r.checked, checkedAt: r.checkedAt || '', checkedBy: r.checkedBy || '' }));
   // The pieces of the original install the customer marked "to change" in the Sign Visualizer.
   (Array.isArray(s.changePieces) ? s.changePieces : []).slice(0, 20).forEach((p: any, i: number) => {
     const n = Number(p?.post) || 1;
     out.push(base(`change-piece-${i}`, String(p?.name || p?.slotName || 'Sign piece'), { kind: 'change', condition: 'reusable', note: `Change the ${p?.slotName || 'piece'}${n > 1 ? ` on post ${n}` : ''}`, imageUrl: String(p?.image || '') }));
   });
-  if (String(s.lockboxCode || '').trim()) out.push(base('change-lockbox', 'Lockbox Check', { kind: 'change', condition: 'reusable', note: `Verify code ${String(s.lockboxCode).trim()} & placement` }));
+  // The lockbox on the install is named by its inventory item so its serial number shows on the line (withPullBarcodes reads it from `lockbox-<inventory id>`).
+  const box = s.currentLockbox?.name ? s.currentLockbox : null;
+  if (String(s.lockboxCode || '').trim()) out.push(base(box && mongoose.isValidObjectId(box.id) ? `lockbox-${box.id}` : 'change-lockbox', String(box?.name || 'Lockbox Check'), { kind: 'change', condition: 'reusable', note: `Lockbox check: verify code ${String(s.lockboxCode).trim()} & placement` }));
   if (String(s.notes || '').trim()) out.push(base('change-notes', 'Requested Change', { kind: 'change', condition: 'reusable', note: String(s.notes).trim() }));
   return out.length ? out : [base('change-notes', 'Requested Change', { kind: 'change', condition: 'reusable', note: 'See the order notes' })];
 }
 
+/**
+ * "Media Services" is one card: the chosen package and services, each followed by what it includes. The additional (a la carte)
+ * services and add-ons the customer picked are a separate "Add-On Services" category. Neither card carries a picture.
+ */
 async function mediaRows(specs: any): Promise<Row[]> {
   const m = specs?.media || {};
   const lines: any[] = Array.isArray(m.lines) ? m.lines : [];
   const ids = [m.packageId, ...(m.serviceIds || [])].filter((x) => mongoose.isValidObjectId(x));
   const [pkgs, svcs] = await Promise.all([
-    m.packageId && mongoose.isValidObjectId(m.packageId) ? Package.find({ _id: m.packageId }).select('title features imageUrl').lean() : [],
-    ids.length ? ServiceItem.find({ _id: { $in: ids } }).select('name options.features imageUrl').lean() : [],
+    m.packageId && mongoose.isValidObjectId(m.packageId) ? Package.find({ _id: m.packageId }).select('title features').lean() : [],
+    ids.length ? ServiceItem.find({ _id: { $in: ids } }).select('name options.features').lean() : [],
   ]);
   const out: Row[] = [];
-  const group = (id: string, title: string, image: string, items: string[]) =>
-    (items.length ? items : [title]).forEach((name, i) => out.push(base(`media-${id}-${i}`, name, { kind: 'service', group: title, groupImage: image })));
-  (pkgs as any[]).forEach((p) => group(String(p._id), p.title, p.imageUrl || '', (p.features || []).map((f: any) => String(typeof f === 'string' ? f : f?.name || '')).filter(Boolean)));
-  (svcs as any[]).forEach((s) => group(String(s._id), s.name, s.imageUrl || '', Array.isArray(s.options?.features) ? s.options.features.map(String).filter(Boolean) : []));
+  const main = (id: string, title: string, features: string[]) => {
+    out.push(base(`media-${id}`, title, { kind: 'service', group: 'Media Services' }));
+    features.forEach((f, i) => out.push(base(`media-${id}-${i}`, f, { kind: 'service', group: 'Media Services', note: `Included in ${title}` })));
+  };
+  (pkgs as any[]).forEach((p) => main(String(p._id), p.title, (p.features || []).map((f: any) => String(typeof f === 'string' ? f : f?.name || '')).filter(Boolean)));
+  (svcs as any[]).forEach((s) => main(String(s._id), s.name, Array.isArray(s.options?.features) ? s.options.features.map(String).filter(Boolean) : []));
   const picked = new Set([m.packageId, ...(m.serviceIds || [])].map(String));
   lines.filter((l) => !picked.has(String(l.id))).forEach((l) => out.push(base(`media-extra-${l.id}`, String(l.name), { kind: 'addon', group: 'Add-On Services', groupNote: 'Selected by Agent' })));
   // A selection that no longer exists in the catalog still gets its saved lines.
@@ -99,6 +145,7 @@ async function removalRows(order: Orderish): Promise<Row[] | null> {
     if (prev) prev.quantity += 1;
     else items.push(r.kind === 'sign' ? { ...r, product: r.group, quantity: 1, sign: true } : { ...r });
   }
+  const hanging = await hangingRowIds(items);
   const names = [...new Set(items.map((r) => baseName(r.product)))];
   const inv: any[] = await Inventory.find({ $or: [{ itemId: { $in: items.map((r) => r.itemId).filter(Boolean) } }, { product: { $in: names } }] })
     .select('itemId product barcode customBarcode replacementCost hardwareCosts units.unitId units.barcode units.customBarcode')
@@ -108,12 +155,11 @@ async function removalRows(order: Orderish): Promise<Row[] | null> {
   for (const r of items) {
     const d = find(r);
     const code = d ? d.customBarcode || d.barcode || d.itemId || '' : '';
-    const common = { owner: r.owner || '', imageUrl: r.imageUrl || '', cost: money(d?.replacementCost), condition: 'reusable' };
+    const common = { itemId: r.itemId || d?.itemId || '', owner: r.owner || '', imageUrl: r.imageUrl || '', cost: money(d?.replacementCost), condition: 'reusable' };
     const qty = Math.max(1, Math.min(50, Number(r.quantity) || 1));
-    if (isPost(r)) {
+    if (hanging.has(String(r.id))) {
       const costs = d?.hardwareCosts && d.hardwareCosts.enabled !== false ? d.hardwareCosts : {};
-      const hardware = POST_PARTS.map(([name, key, n]) => ({ name, qty: n, checked: false, missing: false, cost: money(costs[key]) * n, reason: '', condition: 'reusable' }));
-      out.push(base(`rm-${r.id}`, String(r.product), { ...common, kind: 'post', unitCode: code, hardware }));
+      out.push(base(`rm-${r.id}`, String(r.product), { ...common, kind: 'post', unitCode: code, hardware: hardwareOfPost(costs) }));
     } else if (qty > 1) {
       for (let i = 0; i < qty; i++) {
         const u = d?.units?.[i];
@@ -131,6 +177,8 @@ async function derive(order: Orderish): Promise<Row[] | null> {
     case 'Open House Services':
     case 'For Sale Directionals':
       return signRows(stored, order.specifications);
+    case 'Installation':
+      return installRows(stored);
     case 'Other Services':
       return otherRows(order.specifications);
     case 'Sign Change':

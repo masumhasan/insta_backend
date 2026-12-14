@@ -125,7 +125,7 @@ export class InventoryReturnService {
     if (!itemName) throw new AppError('Item name is required.', 400);
 
     const record = await ReturnRecord.create({
-      inventoryId: inventoryDoc?._id?.toString() || payload.inventoryId || '',
+      inventoryId: inventoryDoc?._id?.toString() || '', // never keep a link to an item that does not exist
       itemName,
       orderId: payload.orderId || '',
       quantity: qty,

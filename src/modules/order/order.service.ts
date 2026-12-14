@@ -19,7 +19,7 @@ import { renewalsForOrder } from './order.renewal';
 import { listOrders, fieldVisibleClause, fieldLastDay } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
 import { applyMediaReschedule, prepareMediaOrder } from './order.mediaBooking';
-import { refundOnCancel, syncCancelInvoice } from './order.cancel';
+import { refundOnCancel, recordCancel, syncCancelInvoice } from './order.cancel';
 import { priceOtherServices } from './order.otherServices';
 import { assertBillingAllowed } from './order.billing';
 import { withPullBarcodes } from './order.pullBarcodes';
@@ -221,6 +221,8 @@ const formatOrder = (o: any) => ({
   completedAt: o.completedAt ? new Date(o.completedAt).toISOString() : '',
   missingItems: Array.isArray(o.missingItems) ? o.missingItems : [],
   dueDateRequest: o.dueDateRequest || { status: 'none' },
+  cancelRequest: o.cancelRequest?.status === 'requested' ? o.cancelRequest : null,
+  cancelFee: o.cancelFee || null,
   specifications: o.specifications || {},
   refunds: Array.isArray(o.refunds) ? o.refunds : [],
   extraCharges: Array.isArray(o.extraCharges) ? o.extraCharges : [],
@@ -621,8 +623,8 @@ export class OrderService {
       payload = { ...payload };
       // Ignored (not rejected) so full-object edit forms keep working.
       for (const k of [...MONEY_FIELDS, 'installerName', 'installerEmail', 'installerId']) delete payload[k];
-      if (REQUESTER_ROLES.includes(currentUser?.role) && payload.status && !['Cancelled', 'Canceled'].includes(payload.status)) {
-        throw new AppError('You can only cancel an order. Contact the sign company for other changes.', 403);
+      if (REQUESTER_ROLES.includes(currentUser?.role) && payload.status) {
+        throw new AppError('You cannot cancel or change the status of an order yourself. Use Request Cancellation and the sign company will take care of it.', 403);
       }
     }
 
@@ -662,10 +664,8 @@ export class OrderService {
 
     // Staff cancelling a paid order refund the customer (minus an optional cancellation fee) before the cancel is saved (order.cancel.ts).
     const cancelling = isStaff(currentUser) && /^cancell?ed$/i.test(String(payload.status || '')) && !/^cancell?ed$/i.test(String(prevStatus || ''));
-    const cancellation = cancelling ? await refundOnCancel(order, payload.cancellationFee, currentUser?.name || 'Staff') : undefined;
-    if (cancellation && (cancellation.fee > 0 || cancellation.refunded > 0)) {
-      order.notes = [order.notes, `[${formatUsDate(new Date())}] Cancelled by ${currentUser?.name || 'staff'}. Refunded $${cancellation.refunded.toFixed(2)}, cancellation fee $${cancellation.fee.toFixed(2)}.`].filter(Boolean).join('\n');
-    }
+    const cancellation = cancelling ? await refundOnCancel(order, { type: payload.cancellationFeeType, value: payload.cancellationFee }, currentUser?.name || 'Staff') : undefined;
+    if (cancellation) recordCancel(order, cancellation, currentUser?.name || 'staff', formatUsDate(new Date()));
     await order.save();
     if (cancellation) await syncCancelInvoice(order);
     if (payload.status && payload.status !== prevStatus) await syncInstallFromRemoval(order);

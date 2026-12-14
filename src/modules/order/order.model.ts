@@ -68,6 +68,10 @@ export interface IOrderDocument extends Document {
     status?: 'none' | 'pending' | 'approved' | 'rejected';
     requestedBy?: string;
   };
+  /** A customer's ask to cancel (order.cancelRequest.ts); cleared when staff cancel or decline it. */
+  cancelRequest?: { status: 'requested'; reason: string; requestedBy: string; requestedById: string; requestedAt: Date };
+  /** How staff charged or waived the cancellation fee (order.cancel.ts). */
+  cancelFee?: { type: 'none' | 'fixed' | 'percent'; value: number; amount: number; by: string; at: Date };
   /** Set when every pull-list item is verified and the order is marked Ready for Install. */
   pullReadyAt?: Date;
   pullReadyBy?: string;
@@ -187,6 +191,8 @@ const orderSchema = new Schema<IOrderDocument>(
     photos: [orderPhotoSchema],
     missingItems: [{ type: String }],
     dueDateRequest: { type: Schema.Types.Mixed, default: { status: 'none' } },
+    cancelRequest: { type: Schema.Types.Mixed },
+    cancelFee: { type: Schema.Types.Mixed },
     pullReadyAt: { type: Date },
     pullReadyBy: { type: String, default: '' },
     installedAt: { type: Date },

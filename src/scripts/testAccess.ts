@@ -65,6 +65,14 @@ async function main() {
     { who: 'Agent', method: 'POST', path: '/orders/transfer-ownership', body: { fromId: NOBODY, toId: NOBODY }, expect: 403 },
     { who: 'Team Lead', method: 'POST', path: '/orders/transfer-ownership', body: { fromId: NOBODY, toId: NOBODY }, expect: 403 },
     { who: 'Admin', method: 'POST', path: '/orders/transfer-ownership', body: { fromId: NOBODY, toId: NOBODY }, expect: 400, note: 'same account both sides' },
+    // Customers cannot cancel; they request, and staff cancel or decline (order.cancelRequest.ts).
+    { who: 'nobody', method: 'POST', path: `/orders/${NOBODY}/cancel-request`, body: { reason: 'x' }, expect: 401 },
+    { who: 'Installer', method: 'POST', path: `/orders/${NOBODY}/cancel-request`, body: { reason: 'x' }, expect: 403 },
+    { who: 'Admin', method: 'POST', path: `/orders/${NOBODY}/cancel-request`, body: { reason: 'x' }, expect: 403, note: 'staff cancel directly' },
+    { who: 'Agent', method: 'POST', path: `/orders/${NOBODY}/cancel-request`, body: { reason: 'x' }, expect: 404 },
+    { who: 'nobody', method: 'POST', path: `/orders/${NOBODY}/cancel-request/decline`, body: {}, expect: 401 },
+    { who: 'Agent', method: 'POST', path: `/orders/${NOBODY}/cancel-request/decline`, body: {}, expect: 403 },
+    { who: 'Admin', method: 'POST', path: `/orders/${NOBODY}/cancel-request/decline`, body: {}, expect: 404 },
     { who: 'nobody', method: 'DELETE', path: `/orders/${NOBODY}`, expect: 401 },
     { who: 'Agent', method: 'DELETE', path: `/orders/${NOBODY}`, expect: 403 },
     { who: 'Admin', method: 'DELETE', path: `/orders/${NOBODY}`, expect: 404 },
@@ -249,6 +257,28 @@ async function main() {
         const res = await call({ who: 'Agent', method: 'GET', path: `/orders/${saved1._id}`, expect: 200 });
         const json: any = res ? await res.json() : {};
         check(!!json?.data?.completedAt && json?.data?.daysInField === 0, 'GET /orders/:id returns completedAt and daysInField 0 for a service order');
+      }
+      // Cancellation: the customer asks, staff decide and choose the fee.
+      const r4 = await place('Agent', {});
+      if (r4.order?._id) {
+        const oid = r4.order._id;
+        await call({ who: 'Agent', method: 'PATCH', path: `/orders/${oid}`, body: { status: 'Cancelled' }, expect: 403, note: 'agents cannot cancel themselves' });
+        await call({ who: 'Agent', method: 'POST', path: `/orders/${oid}/cancel-request`, body: {}, expect: 400, note: 'reason required' });
+        await call({ who: 'Agent', method: 'POST', path: `/orders/${oid}/cancel-request`, body: { reason: 'guardtest' }, expect: 200 });
+        await call({ who: 'Agent', method: 'POST', path: `/orders/${oid}/cancel-request`, body: { reason: 'again' }, expect: 409, note: 'already requested' });
+        if (otherAgent) await call({ who: 'Team Lead', method: 'POST', path: `/orders/${oid}/cancel-request`, body: { reason: 'not mine' }, expect: [403, 409], note: 'not their order' });
+        const flagged: any = await (await call({ who: 'Admin', method: 'GET', path: `/orders/${oid}`, expect: 200 }))?.json();
+        check(flagged?.data?.cancelRequest?.status === 'requested', 'Staff see the cancellation request on the order');
+        await call({ who: 'Admin', method: 'POST', path: `/orders/${oid}/cancel-request/decline`, body: { note: 'guardtest' }, expect: 200 });
+        const declined: any = await Order.findById(oid).lean();
+        check(!declined?.cancelRequest && declined?.status !== 'Cancelled', 'Declining clears the request and keeps the order');
+        await call({ who: 'Agent', method: 'POST', path: `/orders/${oid}/cancel-request`, body: { reason: 'second try' }, expect: 200 });
+        await call({ who: 'Admin', method: 'PATCH', path: `/orders/${oid}`, body: { status: 'Cancelled', cancellationFeeType: 'percent', cancellationFee: 150 }, expect: 400, note: 'percent above 100' });
+        await call({ who: 'Admin', method: 'PATCH', path: `/orders/${oid}`, body: { status: 'Cancelled', cancellationFeeType: 'fixed', cancellationFee: -5 }, expect: 400, note: 'negative fee' });
+        await call({ who: 'Admin', method: 'PATCH', path: `/orders/${oid}`, body: { status: 'Cancelled', cancellationFeeType: 'none' }, expect: 200, note: 'fee waived' });
+        const done: any = await Order.findById(oid).lean();
+        check(done?.status === 'Cancelled' && !done.cancelRequest && done.cancelFee?.type === 'none', 'Staff cancel clears the request and records the waived fee');
+        await call({ who: 'Agent', method: 'POST', path: `/orders/${oid}/cancel-request`, body: { reason: 'too late' }, expect: 409, note: 'already cancelled' });
       }
     }
     // Media booking: the server prices and times the order from the catalog and refuses a taken appointment.

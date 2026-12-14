@@ -115,7 +115,7 @@ export const rescheduleOrderDueDate = asyncHandler(async (req: Request, res: Res
 
 export const updateOrderPullList =asyncHandler(async (req: Request, res: Response) => {
   const result = await OrderLifecycleService.updatePullList(req.params.id as string, req.body, (req as any).user);
-  return ApiResponse.success(res, 200, 'Pull list updated successfully', result);
+  return ApiResponse.success(res, 200, 'Checklist updated successfully', result);
 });
 
 export const scanPullItem = asyncHandler(async (req: Request, res: Response) => {

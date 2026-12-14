@@ -10,14 +10,26 @@ export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T
   const items = orders.flatMap((o) => (Array.isArray(o.pullList) ? o.pullList : []));
   if (items.length === 0) return orders;
   const ids = [...new Set(items.map((i) => i.itemId).filter(Boolean))];
-  const names = [...new Set(items.map((i) => String(i.product || '').trim()).filter(Boolean))];
-  const inv: any[] = await Inventory.find({ $or: [{ itemId: { $in: ids } }, { product: { $in: names } }] })
+  // Checklist rows rename the product ("Post 1 · Sign #2"), so match on the plain inventory name.
+  const plain = (i: any) => String(i.group || i.product || '').replace(/^Post \d+ · /, '').replace(/ #\d+$/, '').trim();
+  // A lockbox line is `lockbox-<inventory id>`: that exact item gives the serial number (not another lockbox with the same name).
+  const oidOf = (i: any) => /^lockbox-([0-9a-f]{24})$/i.exec(String(i.id || ''))?.[1];
+  const oids = [...new Set(items.map(oidOf).filter(Boolean))] as string[];
+  const names = [...new Set(items.flatMap((i) => [String(i.product || '').trim(), plain(i)]).filter(Boolean))];
+  const inv: any[] = await Inventory.find({ $or: [{ itemId: { $in: ids } }, { product: { $in: names } }, { _id: { $in: oids } }] })
     .select('itemId product location shelveNo serialNo barcode customBarcode units.unitId units.barcode units.customBarcode units.status')
     .lean();
   const byId = new Map(inv.map((d) => [d.itemId, d]));
-  const byName = new Map(inv.map((d) => [String(d.product || '').trim().toLowerCase(), d]));
+  const byOid = new Map(inv.map((d) => [String(d._id), d]));
+  // Several records can share a name: prefer the one that actually has a location / shelf / serial number.
+  const filled = (d: any) => (d.location ? 1 : 0) + (d.shelveNo ? 1 : 0) + (d.serialNo ? 1 : 0);
+  const byName = new Map<string, any>();
+  for (const d of inv) {
+    const k = String(d.product || '').trim().toLowerCase();
+    if (!byName.has(k) || filled(d) > filled(byName.get(k))) byName.set(k, d);
+  }
   const enrich = (i: any) => {
-    const d = byId.get(i.itemId) || byName.get(String(i.product || '').trim().toLowerCase());
+    const d = byOid.get(oidOf(i) || '') || byId.get(i.itemId) || byName.get(String(i.product || '').trim().toLowerCase()) || byName.get(plain(i).toLowerCase());
     if (!d) return i;
     const units = (d.units || []).filter((u: any) => !u.status || u.status === 'Available');
     return {

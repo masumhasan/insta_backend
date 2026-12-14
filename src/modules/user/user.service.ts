@@ -252,7 +252,8 @@ export class UserService {
     // A Sign Company's own company name is changed by the Admin only (Company Profile is locked for the sign company).
     if (payload.company && !(user.role === 'Sign company' && actor?.role !== 'Admin')) user.company = payload.company;
     if (payload.status) user.status = payload.status;
-    if (payload.office !== undefined) user.office = payload.office;
+    // An agent's office changes only through the move flow (officeId, applyStaffProfileFields), never as typed text.
+    if (payload.office !== undefined && user.role !== 'Agent') user.office = payload.office;
     if (payload.brokerage !== undefined) user.brokerage = payload.brokerage;
     await applyStaffProfileFields(user, payload);
     if (payload.staffRole !== undefined) user.staffRole = payload.staffRole;

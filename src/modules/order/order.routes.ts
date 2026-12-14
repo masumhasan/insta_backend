@@ -25,6 +25,7 @@ import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middlew
 import { getOrderNotes, addOrderNote } from './order.notes';
 import { addExtraCharge } from './order.extraCharge';
 import { deleteOrder } from './order.delete';
+import { requestCancellation, declineCancellation } from './order.cancelRequest';
 import { addPhotoTag, getPhotoTags, setPhotoCategory } from './order.photoTags';
 import { transferInstalledOrders } from './order.transfer';
 import { markProductionComplete, respondDesignApproval, uploadDesignProof } from './order.designApproval.controller';
@@ -49,6 +50,9 @@ router.post('/', createOrder);
 router.get('/:id', getOrderById);
 router.patch('/:id', updateOrder);
 router.delete('/:id', authorizeRoles('Admin', 'Sign company'), deleteOrder);
+// Customers cannot cancel; they ask, and staff cancel (with or without a fee) or decline (order.cancelRequest.ts).
+router.post('/:id/cancel-request', authorizeRoles('Agent', 'Assistant', 'Team Lead'), requestCancellation);
+router.post('/:id/cancel-request/decline', authorizeRoles(...STAFF_ROLES), declineCancellation);
 // Custom design approval (order.designApproval.ts): the customer answers, staff send proofs and finish production.
 router.post('/:id/design-approval', authorizeRoles('Agent', 'Assistant', 'Team Lead'), respondDesignApproval);
 router.post('/:id/design-proof', authorizeRoles(...STAFF_ROLES), uploadDesignProof);

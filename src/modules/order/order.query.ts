@@ -99,20 +99,28 @@ export async function listOrders(filter: Record<string, any>, q: IListQuery, ski
 
 /**
  * What a field technician may see: orders due up to the end of "today" in the business time zone, and from 9 pm on,
- * tomorrow's too. Orders with no calendar date (Standard / Rush / ASAP) and past-due ones always stay.
+ * tomorrow's too. Past-due open orders stay. Orders with no calendar date are Unscheduled and never reach a technician,
+ * and neither do orders paused (On Hold / Delayed by Weather) until the sign company releases them.
  */
+const PAUSED = ['On Hold', 'Delayed by Weather'];
 export function fieldLastDay(timezone: string, now = new Date()): Date {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' }).formatToParts(now);
   const p = (t: string) => Number(parts.find((x) => x.type === t)?.value);
-  return new Date(Date.UTC(p('year'), p('month') - 1, p('day') + (p('hour') >= 21 ? 1 : 0)));
+  // End of the last visible day (a Rush / ASAP order is due at its creation time, so midnight would hide today's).
+  return new Date(Date.UTC(p('year'), p('month') - 1, p('day') + (p('hour') >= 21 ? 1 : 0), 23, 59, 59, 999));
 }
 
-export const fieldVisibleClause = (lastDay: Date): Record<string, any> => ({ $or: [{ dueAt: null }, { dueAt: { $lte: lastDay } }] });
+export const fieldVisibleClause = (lastDay: Date): Record<string, any> => ({ dueAt: { $lte: lastDay }, status: { $nin: PAUSED } });
 
 /** Same rule for an order already in memory (the route plan). */
 export function inFieldWindow(o: any, lastDay: Date): boolean {
-  const m = String(o.dueDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/) || String(o.dueDate || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  const iso = String(o.dueDate || '').match(/^\d{4}-/);
-  const due = !m ? null : iso ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : Date.UTC(+m[3], +m[1] - 1, +m[2]);
-  return due === null || due <= lastDay.getTime();
+  const text = String(o.dueDate || '');
+  if (PAUSED.includes(o.status)) return false;
+  if (/^(rush|asap)$/i.test(text)) return true;
+  const spec = String(o.specifications?.dueDate || '');
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})/) || text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) || spec.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return false; // no calendar date = Unscheduled
+  const iso = m[1].length === 4;
+  const due = iso ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : Date.UTC(+m[3], +m[1] - 1, +m[2]);
+  return due <= lastDay.getTime();
 }

@@ -11,7 +11,7 @@ import { OrderService } from '../modules/order/order.service';
 import { ClientInvoice } from '../modules/invoice/invoice.model';
 import { Notification } from '../modules/notification/notification.model';
 import { PrepaidEntry } from '../modules/payment/prepaid.model';
-import { cancelRefundCents } from '../modules/order/order.cancel';
+import { cancelRefundCents, resolveCancelFee } from '../modules/order/order.cancel';
 import { billingOptions, deductPrepaid, recordOrderDeduction, removePrepaidEntry, topUpPrepaid, updateBillingAccount } from '../modules/payment/prepaid.service';
 
 let failed = 0;
@@ -35,6 +35,13 @@ const status = async (p: Promise<unknown>) => {
   check(cancelRefundCents(10000, 100).refundCents === 0, 'A fee equal to the payment leaves no refund');
   check((await status(Promise.resolve().then(() => cancelRefundCents(10000, 100.01)))) === 400, 'A fee above the payment is refused');
   check((await status(Promise.resolve().then(() => cancelRefundCents(10000, -1)))) === 400, 'A negative fee is refused');
+
+  check(resolveCancelFee({ type: 'none', value: 50 }, 20000).feeDollars === 0, 'Waived fee is zero whatever the value');
+  check(resolveCancelFee({ type: 'percent', value: 15 }, 20000).feeDollars === 30, 'A percentage is taken from the order total');
+  check(resolveCancelFee({ type: 'fixed', value: 12.5 }, 20000).feeDollars === 12.5, 'A fixed fee is the typed dollar amount');
+  check(resolveCancelFee(10, 20000).type === 'fixed' && resolveCancelFee('', 20000).type === 'none', 'A bare number is fixed and blank is waived');
+  check((await status(Promise.resolve().then(() => resolveCancelFee({ type: 'percent', value: 101 }, 100)))) === 400, 'A percentage above 100 is refused');
+  check((await status(Promise.resolve().then(() => resolveCancelFee({ type: 'fixed' }, 100)))) === 400, 'A fixed fee needs an amount');
 
   await mongoose.connect(config.mongodbUri);
   const agent: any = await User.findOne({ role: 'Agent', status: 'active' });

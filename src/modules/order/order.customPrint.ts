@@ -19,6 +19,7 @@ export type CustomDesign = {
   font: string;
   bold: boolean;
   textCase: string;
+  fontScale: number;
   /** The template picture the text sits on (Cloudinary). */
   templateImage: string;
   size: string;
@@ -89,6 +90,7 @@ export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog
     font: DESIGN_FONTS.includes(d.font) ? d.font : 'robotoBold',
     bold: d.bold === true || d.bold === 'true',
     textCase: TEXT_CASES.includes(d.textCase) ? d.textCase : 'normal',
+    fontScale: Math.min(160, Math.max(40, Number(d.fontScale) || 100)),
     templateImage: source === 'designer' && CLOUDINARY.test(String(template?.imageUrl || '')) ? String(template.imageUrl) : '',
     size,
     material,
