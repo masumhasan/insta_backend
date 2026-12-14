@@ -25,6 +25,7 @@ const POST_PARTS: [string, string, number][] = [
   ['Company Badge', 'companyBadge', 1],
   ['Metal Stake', 'metalStake', 1],
 ];
+const SLOT_NAMES: Record<string, string> = { top1: 'Top Rider 1', top2: 'Top Rider 2', main: 'Main Panel', bottom: 'Bottom Rider 1', bottom2: 'Bottom Rider 2' };
 const baseName = (s: unknown) => String(s || '').replace(/^Post \d+ · /, '').trim();
 const money = (v: unknown) => (Number.isFinite(parseFloat(String(v))) ? Math.max(0, parseFloat(String(v))) : 0);
 
@@ -97,7 +98,8 @@ function changeRows(order: Orderish, rows: Row[]): Row[] {
   // The pieces of the original install the customer marked "to change" in the Sign Visualizer.
   (Array.isArray(s.changePieces) ? s.changePieces : []).slice(0, 20).forEach((p: any, i: number) => {
     const n = Number(p?.post) || 1;
-    out.push(base(`change-piece-${i}`, String(p?.name || p?.slotName || 'Sign piece'), { kind: 'change', condition: 'reusable', note: `Change the ${p?.slotName || 'piece'}${n > 1 ? ` on post ${n}` : ''}`, imageUrl: String(p?.image || '') }));
+    const to = p?.to?.name ? ` → replace with ${p.to.name}` : '';
+    out.push(base(`change-piece-${i}`, String(p?.name || p?.slotName || 'Sign piece'), { kind: 'change', condition: 'reusable', note: `Change the ${p?.slotName || 'piece'}${n > 1 ? ` on post ${n}` : ''}${to}`, imageUrl: String(p?.image || '') }));
   });
   // The lockbox on the install is named by its inventory item so its serial number shows on the line (withPullBarcodes reads it from `lockbox-<inventory id>`).
   const box = s.currentLockbox?.name ? s.currentLockbox : null;
@@ -132,12 +134,48 @@ async function mediaRows(specs: any): Promise<Row[]> {
   return out;
 }
 
+/**
+ * The setup as it stands now: the install's rows with every completed Sign Change applied, oldest first. A swapped piece (post, slot)
+ * is replaced by the item the customer chose, and a new lockbox replaces the old one. Pieces with no chosen replacement stay as installed.
+ */
+export function applyChanges(rows: Row[], changes: any[]): Row[] {
+  const out = rows.map((r) => ({ ...r }));
+  for (const c of changes) {
+    const s = c.specifications || {};
+    for (const p of Array.isArray(s.changePieces) ? s.changePieces : []) {
+      if (!p?.to?.name) continue;
+      const prefix = `post${Number(p.post) || 1}-${String(p.slot)}-`;
+      const i = out.findIndex((r) => String(r.id).startsWith(prefix));
+      if (i < 0) continue;
+      const pre = /^Post \d+ · /.exec(String(out[i].product || ''))?.[0] || '';
+      out[i] = { ...out[i], id: `${prefix}${String(p.to.id || 'changed')}`, product: `${pre}${String(p.to.name)} (${SLOT_NAMES[String(p.slot)] || 'Piece'})`, itemId: '', owner: String(p.to.owner || out[i].owner || ''), imageUrl: String(p.to.image || '') };
+    }
+    const box = s.newLockbox;
+    if (box?.name) {
+      const j = out.findIndex((r) => /^lockbox-/.test(String(r.id)));
+      const row = { ...(j >= 0 ? out[j] : base('', '')), id: `lockbox-${String(box.id || 'changed')}`, product: String(box.name), itemId: '', owner: String(box.owner || ''), imageUrl: String(box.image || ''), kind: 'item' };
+      if (j >= 0) out[j] = row;
+      else out.push(row);
+    }
+  }
+  return out;
+}
+
+/** Completed Sign Changes of an install, oldest first. */
+const completedChanges = (installId: string) =>
+  Order.find({ type: 'Sign Change', status: /^(installed|completed)$/i, 'specifications.existingOrderId': installId })
+    .select('specifications completedAt createdAt')
+    .sort({ completedAt: 1, createdAt: 1 })
+    .lean();
+
 async function removalRows(order: Orderish): Promise<Row[] | null> {
   const id = order.specifications?.existingOrderId;
   if (!id || !mongoose.isValidObjectId(id)) return null;
   const install: any = await Order.findById(id).select('pullList').lean();
-  const source: Row[] = Array.isArray(install?.pullList) ? install.pullList.filter((r: Row) => !['service', 'addon', 'change'].includes(r.kind)) : [];
-  if (!source.length) return null;
+  const original: Row[] = Array.isArray(install?.pullList) ? install.pullList.filter((r: Row) => !['service', 'addon', 'change'].includes(r.kind)) : [];
+  if (!original.length) return null;
+  // The installer finds what is on the property now: the original install with its completed change orders applied.
+  const source = applyChanges(original, await completedChanges(String(id)));
   // One item per product: every unit of a sign (kind "sign") folds back into its product.
   const items: Row[] = [];
   for (const r of source) {

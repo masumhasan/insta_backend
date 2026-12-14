@@ -12,7 +12,7 @@ import { cleanDisplayOrder } from './catalog.order';
  * - A print option is an `option` catalog item (Printing → Options), e.g. grommet placement, with
  *   `options.appliesTo` (sign / rider) and `options.active`.
  */
-export const ADD_ON_ORDER_TYPES = ['sign_installations', 'for_sale', 'open_house', 'media_service', 'other_services'] as const;
+export const ADD_ON_ORDER_TYPES = ['sign_installations', 'removal', 'for_sale', 'open_house', 'media_service', 'other_services'] as const;
 export type AddOnOrderType = (typeof ADD_ON_ORDER_TYPES)[number];
 
 /** Order-form keys and order types the portals already use, mapped to the add-on order type. */
@@ -20,6 +20,9 @@ const ORDER_TYPE_ALIASES: Record<string, AddOnOrderType> = {
   'new-sign-install': 'sign_installations',
   installation: 'sign_installations',
   'sign installation': 'sign_installations',
+  'sign-removal': 'removal',
+  'sign removal': 'removal',
+  removal: 'removal',
   'order-for-sale-directionals': 'for_sale',
   'for sale directionals': 'for_sale',
   'order-open-house-services': 'open_house',
@@ -119,6 +122,7 @@ export function normaliseItemOptions(type: string, options: any) {
   if (type === 'option' && out.appliesTo !== undefined) out.appliesTo = cleanTargets(out.appliesTo);
   if (type === 'settings_service' && out.features !== undefined) out.features = cleanFeatures(out.features);
   if (type === 'settings_service' && out.displayOrder !== undefined) out.displayOrder = cleanDisplayOrder(out.displayOrder);
+  if (out.cost !== undefined) out.cost = Math.max(0, Number(out.cost) || 0); // what the service costs the business
   if (out.published !== undefined) out.published = out.published === true || out.published === 'true';
   if (out.active !== undefined) out.active = out.active !== false && out.active !== 'false';
   return type === 'announcement' ? normaliseAnnouncementOptions(out) : out;

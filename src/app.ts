@@ -20,6 +20,7 @@ import { opsRoutes } from './modules/ops/ops.routes';
 import { invoiceRoutes } from './modules/invoice/invoice.routes';
 import { favoriteRoutes } from './modules/favorite/favorite.routes';
 import { geoRoutes } from './modules/geo/geo.routes';
+import { leadRoutes } from './modules/lead/lead.routes';
 import { paymentRoutes } from './modules/payment/payment.routes';
 import { auditImpersonatedActions } from './modules/admin/impersonation.controller';
 
@@ -125,6 +126,9 @@ app.use('/api/v1/invoices', invoiceRoutes);
 // Favorite sign layouts // Centralized error and 404 handlers address lookup
 app.use('/favorites', favoriteRoutes);
 app.use('/api/v1/favorites', favoriteRoutes);
+// CRM leads: potential clients added by hand, converted into Agents / Offices (staff only).
+app.use('/leads', leadRoutes);
+app.use('/api/v1/leads', leadRoutes);
 app.use('/geo', geoRoutes);
 app.use('/api/v1/geo', geoRoutes);
 // Stripe card payments (saved cards, charging orders). Answers 503 when STRIPE_SECRET_KEY is not set.

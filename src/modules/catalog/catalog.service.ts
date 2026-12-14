@@ -1,3 +1,4 @@
+import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { WarehouseService } from './warehouse.service';
 import { Material } from './material.model';
 import { Package } from './package.model';
@@ -95,7 +96,7 @@ export class CatalogService {
     return 'media';
   }
 
-  static async getPackages() {
+  static async getPackages(staff = false) {
     // Order: Display Order (lower first) when set, otherwise newest first.
     const packages = (await Package.find().sort({ createdAt: -1 }).lean()).sort(byDisplayOrder((p: any) => p.displayOrder));
     return packages.map((p: any) => ({
@@ -103,6 +104,7 @@ export class CatalogService {
       id: p._id.toString(),
       title: p.title,
       price: p.price,
+      ...(staff ? { cost: Number(p.cost) || 0 } : {}),
       imageUrl: p.imageUrl || p.image || '',
       publicId: p.publicId || '',
       image: p.imageUrl || p.image || '',
@@ -298,6 +300,7 @@ export class CatalogService {
 
   // Service Items (Services, Sign Types, Sizes, Delivery Methods, Installer Charges, Trip Charges)
   static async getServiceItems(type: string, viewer?: { role?: string }) {
+    const staffViewer = isStaff(viewer as any);
     const found = await ServiceItem.find({ type }).sort({ createdAt: -1 }).lean();
     // Services follow their Display Order (lower first) when set, otherwise newest first.
     const items = type === 'settings_service' ? found.sort(byDisplayOrder((i: any) => i.options?.displayOrder)) : found;
@@ -316,7 +319,8 @@ export class CatalogService {
       imageUrl: i.imageUrl || i.options?.imageUrl || i.options?.image || '',
       publicId: i.publicId || i.options?.publicId || '',
       image: i.imageUrl || i.options?.imageUrl || i.options?.image || '',
-      options: i.options || {},
+      // `cost` is what the service costs the business: staff only.
+      options: staffViewer || i.options?.cost === undefined ? i.options || {} : (({ cost: _cost, ...rest }) => rest)(i.options),
     }));
     return type === 'academy' ? shapeAcademyTopics(rows, viewer?.role === 'Admin') : rows;
   }

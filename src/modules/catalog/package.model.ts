@@ -8,6 +8,8 @@ export interface IPackageDocument extends Document {
   category: PackageCategory;
   linkedServices: { id: string; name: string; price?: number; image?: string; icon?: string; active?: boolean }[];
   price: number;
+  /** What the package costs the business (staff only, never shown to customers). */
+  cost?: number;
   imageUrl?: string;
   publicId?: string;
   description?: string;
@@ -41,6 +43,7 @@ const packageSchema = new Schema<IPackageDocument>(
       },
     ],
     price: { type: Number, required: true, default: 0 },
+    cost: { type: Number, default: 0, min: 0 },
     durationMinutes: { type: Number, default: 0, min: 0 },
     displayOrder: { type: Number, default: null, min: 0 },
     imageUrl: { type: String, default: '' },

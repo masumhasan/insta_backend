@@ -7,7 +7,7 @@ import { ApiResponse } from '../../utils/apiResponse';
 import { config } from '../../config/env';
 import { getStripe, isStripeConfigured } from './stripe.client';
 import { createSetupIntent, getCustomerId, listCards, removeCard, resolveCardOwner, setDefaultCard } from './card.service';
-import { cardsForOrder, chargeOrder } from './charge.service';
+import { cardsForOrder, chargeOrder, officeCardInfo } from './charge.service';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { billingAccountId, billingOptions, invoiceLaterAllowed, officeCoverage, prepaidHistory, prepaidSource, removePrepaidEntry, topUpPrepaid, updateBillingAccount } from './prepaid.service';
 
@@ -79,7 +79,11 @@ export const getBilling = asyncHandler(async (req: Request, res: Response) => {
   const cov = await officeCoverage(accountId, type);
   // The office's balance is never shown to the agent: they only learn the order is paid under the office prepaid account.
   const hideBalance = viaOffice && !isStaff(user(req));
+  // A card order for a service the office covers is charged to the office's default card (never the agent's).
+  const office = await officeCardInfo(accountId, type);
   return ApiResponse.success(res, 200, 'Billing options retrieved', {
+    officeCard: office.card ? { brand: office.card.brand, last4: office.card.last4 } : null,
+    officeCardMissing: !!office.via && isStripeConfigured() && !office.card,
     ...own,
     invoiceLater: await invoiceLaterAllowed(accountId, type),
     prepaidEnabled,

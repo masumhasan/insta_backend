@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middlewares/auth.middleware';
-import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
+import { authorizeAdmin, authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 import { UserRole } from '../auth/user.model';
 import {
   deleteCard,
@@ -47,7 +47,7 @@ router.get('/billing', getBilling);
 router.get('/accounts/:userId', authorizeRoles(...STAFF_ROLES), getAccount);
 router.patch('/accounts/:userId', authorizeRoles(...STAFF_ROLES), patchAccount);
 router.post('/accounts/:userId/top-up', authorizeRoles(...STAFF_ROLES), postTopUp);
-// Admin only: remove a balance line that was entered by mistake (the balance is corrected).
-router.delete('/accounts/:userId/entries/:entryId', authorizeRoles('Admin'), deleteTopUp);
+// Platform Admin only (also while acting inside a Sign Company): remove a balance line that was entered by mistake (the balance is corrected).
+router.delete('/accounts/:userId/entries/:entryId', authorizeAdmin, deleteTopUp);
 
 export const paymentRoutes = router;

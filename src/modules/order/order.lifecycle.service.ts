@@ -1,3 +1,4 @@
+import { assertSignCompanyCanEdit } from './order.lock';
 import { Order } from './order.model';
 import { Inventory } from '../inventory/inventory.model';
 import { codeLookupFilter } from '../inventory/inventory.codes';
@@ -117,7 +118,8 @@ export class OrderLifecycleService {
   static async handleDueDateRequest(
     id: string,
     payload: { requestedDate?: string; reason?: string; action?: 'request' | 'approve' | 'reject'; requestedBy?: string },
-    currentUser?: any
+    currentUser?: any,
+    viaAdmin?: unknown
   ) {
     const order = await findOrderOrThrow(id);
     if (currentUser && !(await isOrderVisibleToUser(order, currentUser))) throw new AppError('Access forbidden for this order.', 403);
@@ -131,6 +133,7 @@ export class OrderLifecycleService {
     }
 
     if (action === 'approve') {
+      assertSignCompanyCanEdit(order, currentUser, viaAdmin, 'due date');
       const nextDate = payload.requestedDate || order.dueDateRequest?.requestedDate || order.dueDate;
       order.dueDate = nextDate;
       order.dueDateRequest = { ...(order.dueDateRequest || {}), status: 'approved', requestedDate: nextDate };

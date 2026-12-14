@@ -66,6 +66,7 @@ export interface IInventoryDocument extends Document {
   unitPrice?: string;
   rentalPrice?: string;
   removalPrice?: string;
+  swapPrice?: string;
   installPrice?: string;
   shipment?: string;
   replacementCost?: string;
@@ -125,6 +126,7 @@ const inventorySchema = new Schema<IInventoryDocument>(
     unitPrice: { type: String, default: '$100.00' },
     rentalPrice: { type: String, default: '' },
     removalPrice: { type: String, default: '' },
+    swapPrice: { type: String, default: '' },
     installPrice: { type: String, default: '' },
     shipment: { type: String, default: '' },
     replacementCost: { type: String, default: '0.00' },

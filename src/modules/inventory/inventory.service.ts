@@ -20,7 +20,7 @@ import { SIGN_COMPANY_MARKER, SIGN_COMPANY_NAME, ownerNameLookup } from './inven
 export { UNIT_STATUSES };
 
 const META_FIELDS = [
-  'serialNo', 'shelveNo', 'unitPrice', 'rentalPrice', 'removalPrice', 'installPrice', 'shipment', 'replacementCost',
+  'serialNo', 'shelveNo', 'unitPrice', 'rentalPrice', 'removalPrice', 'swapPrice', 'installPrice', 'shipment', 'replacementCost',
   'enableReplacementBilling', 'hardwareCosts', 'color', 'material',
   'postHeight', 'mountType', 'riderSlots', 'subType', 'lockboxType', 'comboCode', 'shackleCode',
   'riderHeading', 'grommetPlacement', 'additionalSpecs', 'notes',

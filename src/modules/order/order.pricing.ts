@@ -59,9 +59,9 @@ export async function couponDiscount(code: unknown, subtotal: number): Promise<n
 }
 
 /** Catalog service categories that set the cheapest allowed base price for each order type. */
+// No Removal floor: removals are billed per item or as a flat fee set by the Sign Company, and $0.00 is allowed.
 const FLOOR_CATEGORIES: Record<string, string[]> = {
   Installation: ['Installation'],
-  Removal: ['Removal'],
   'For Sale Directionals': ['Directionals'],
   'Open House Services': ['Directionals'],
   'Sign Change': ['For Sale Signs', 'Service'],

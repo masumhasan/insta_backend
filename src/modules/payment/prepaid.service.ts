@@ -64,6 +64,12 @@ export async function officeCoverage(accountId: string, orderType?: string) {
   return { office, covers, notCovered: !covers && officePaysFor(u, office) };
 }
 
+/** The office whose saved card pays a card order: the agent's active office when it covers `orderType`, else null. */
+export async function officeCardPayer(accountId: string, orderType?: string): Promise<{ id: string; name: string } | null> {
+  const cov = await officeCoverage(accountId, orderType);
+  return cov?.covers ? { id: String(cov.office._id), name: String(cov.office.name || '') } : null;
+}
+
 /**
  * The balance an order is paid from. An agent moved into an office by staff (`officeId`) draws from the office's
  * balance when the office pays for that agent (see officePaysFor), and then only from it. Otherwise the customer's own

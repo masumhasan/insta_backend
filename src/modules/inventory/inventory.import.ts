@@ -9,7 +9,7 @@ const text = (v: unknown) => String(v ?? '').trim();
 /**
  * Turns one CSV row into the payload `createInventoryItem` takes. Columns (the downloadable template lists them all):
  * product, itemType, size, ownerType (Agent | Office | Sign company), ownerEmail, postType ("Hanging Post|Slider Post"),
- * available, installed, unitPrice, rentalPrice, installPrice, removalPrice, replacementCost, location, office,
+ * available, installed, unitPrice, rentalPrice, installPrice, removalPrice, swapPrice, replacementCost, location, office,
  * barcode, color, material, notes. Older files with name / type / qty / agent still work.
  */
 const rowPayload = async (r: any) => {
@@ -37,7 +37,7 @@ const rowPayload = async (r: any) => {
   };
   // Riders: allowed visualizer slots, e.g. "Top Rider 1|Bottom Rider 2" (empty = from the mount type).
   if (text(r.riderSlots)) payload.riderSlots = text(r.riderSlots);
-  for (const k of ['unitPrice', 'rentalPrice', 'installPrice', 'removalPrice', 'replacementCost', 'location', 'office', 'color', 'material', 'notes', 'ply']) {
+  for (const k of ['unitPrice', 'rentalPrice', 'installPrice', 'removalPrice', 'swapPrice', 'replacementCost', 'location', 'office', 'color', 'material', 'notes', 'ply']) {
     if (text(r[k])) payload[k] = text(r[k]);
   }
   return payload;

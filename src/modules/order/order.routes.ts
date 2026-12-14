@@ -25,6 +25,7 @@ import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middlew
 import { getOrderNotes, addOrderNote } from './order.notes';
 import { addExtraCharge } from './order.extraCharge';
 import { deleteOrder } from './order.delete';
+import { listReplacementFees, decideReplacementFee } from './order.replacementFee';
 import { requestCancellation, declineCancellation } from './order.cancelRequest';
 import { addPhotoTag, getPhotoTags, setPhotoCategory } from './order.photoTags';
 import { transferInstalledOrders } from './order.transfer';
@@ -47,6 +48,8 @@ router.post('/import-csv', authorizeRoles('Admin', 'Sign company', 'Office Manag
 // Move installed properties between offices / agents (staff only; see order.transfer.ts).
 router.post('/transfer-ownership', authorizeRoles(...STAFF_ROLES), transferInstalledOrders);
 router.post('/', createOrder);
+// Missing-items replacement fees on removals: the Sign Company charges or waives each one (order.replacementFee.ts).
+router.get('/replacement-fees', authorizeRoles(...STAFF_ROLES), listReplacementFees);
 router.get('/:id', getOrderById);
 router.patch('/:id', updateOrder);
 router.delete('/:id', authorizeRoles('Admin', 'Sign company'), deleteOrder);
@@ -61,6 +64,7 @@ router.patch('/:id/production-complete', authorizeRoles(...STAFF_ROLES), markPro
 router.get('/:id/notes', authorizeRoles(...STAFF_ROLES), getOrderNotes);
 router.post('/:id/notes', authorizeRoles(...STAFF_ROLES), addOrderNote);
 // Flat extra charge before the order goes into the field (staff only; see order.extraCharge.ts).
+router.post('/:id/replacement-fee', authorizeRoles(...STAFF_ROLES), decideReplacementFee);
 router.post('/:id/extra-charges', authorizeRoles(...STAFF_ROLES), addExtraCharge);
 router.patch(
   '/:id/assign',

@@ -10,7 +10,7 @@ import { Order } from '../modules/order/order.model';
 import { Notification } from '../modules/notification/notification.model';
 import { getStripe } from '../modules/payment/stripe.client';
 import { getCustomerId, listCards, setDefaultCard } from '../modules/payment/card.service';
-import { cardsForOrder, chargeOrder } from '../modules/payment/charge.service';
+import { cardsForOrder, chargeOrder, officeCardInfo } from '../modules/payment/charge.service';
 
 const results: string[] = [];
 const check = (ok: boolean, label: string) => results.push(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
@@ -36,8 +36,17 @@ async function main() {
   const declineOrder = await mkOrder('B');
   const lead: any = await User.create({ name: 'guardtest lead', email: `guardtest+lead${stamp}@example.com`, password: `Guard#${stamp}`, role: 'Team Lead' });
   const leadOrder = await Order.create({ orderNumber: `GUARDTEST-PAY-${stamp}-C`, type: 'Installation', address: '1 Main St, Dallas, TX', agent: agent.name, agentId: String(agent._id), status: 'Pending Up', paymentStatus: 'Unpaid', totalAmount: 20, price: '$20.00', payment: { payerId: String(lead._id) } });
+  // An agent whose office pays (office default: pays for every service) and the office with its own card.
+  const office: any = await User.create({ name: 'guardtest office', email: `guardtest+office${stamp}@example.com`, password: `Guard#${stamp}`, role: 'Team Lead', status: 'active', officePays: true });
+  const officeAgent: any = await User.create({ name: 'guardtest office agent', email: `guardtest+oa${stamp}@example.com`, password: `Guard#${stamp}`, role: 'Agent', officeId: String(office._id) });
+  const mkOfficeOrder = (n: string) =>
+    Order.create({ orderNumber: `GUARDTEST-PAY-${stamp}-${n}`, type: 'Installation', address: '1 Main St, Dallas, TX', agent: officeAgent.name, agentId: String(officeAgent._id), status: 'Pending Up', paymentStatus: 'Unpaid', totalAmount: 15, price: '$15.00', payment: { payerId: String(officeAgent._id) } });
+  const officeOrder = await mkOfficeOrder('D');
+  const ownOrder = await mkOfficeOrder('E');
   let customerId: string | null = null;
   let leadCustomerId: string | null = null;
+  let officeCustomerId: string | null = null;
+  let oaCustomerId: string | null = null;
   try {
     customerId = await getCustomerId(String(agent._id), true);
     const visa = await stripe.paymentMethods.attach('pm_card_visa', { customer: customerId! });
@@ -71,7 +80,34 @@ async function main() {
     check(staffView.cards.length === 1 && staffView.cards[0].last4 === '4444' && staffView.customerName === 'guardtest lead', 'staff see the paying team lead cards on an order for an agent');
     const leadPaid = await chargeOrder(leadOrder.orderNumber, leadVisa.id, lead);
     check(leadPaid.paymentStatus === 'Paid', 'team lead charges the order they placed for an agent');
+
+    // The office pays by card: its card is charged, never the agent's.
+    oaCustomerId = await getCustomerId(String(officeAgent._id), true);
+    const agentVisa = await stripe.paymentMethods.attach('pm_card_visa', { customer: oaCustomerId! });
+    check(!(await officeCardInfo(String(officeAgent._id), 'Installation')).card && !!(await officeCardInfo(String(officeAgent._id), 'Installation')).via, 'office covers the service but has no saved card yet');
+    await expectError(() => chargeOrder(officeOrder.orderNumber, agentVisa.id, officeAgent), 400, 'covered order is refused (not charged to the agent card) while the office has no card');
+    officeCustomerId = await getCustomerId(String(office._id), true);
+    await stripe.paymentMethods.attach('pm_card_mastercard', { customer: officeCustomerId! });
+    const info = await officeCardInfo(String(officeAgent._id), 'Installation');
+    check(info.card?.last4 === '4444', 'billing shows the office default card (Mastercard 4444)');
+    const agentView = await cardsForOrder(officeOrder.orderNumber, officeAgent);
+    check(agentView.cards.length === 1 && agentView.cards[0].last4 === '4444' && !agentView.canManageCards && agentView.customerName === 'guardtest office', 'the agent sees only the office card on a covered order');
+    const officePaid = await chargeOrder(officeOrder.orderNumber, '', officeAgent);
+    const officeSaved: any = await Order.findById(officeOrder._id).lean();
+    const officePi = await stripe.paymentIntents.retrieve(officeSaved.payment.intentId);
+    check(officePaid.paymentStatus === 'Paid' && officePi.customer === officeCustomerId && officeSaved.payment.officeId === String(office._id), 'covered order is charged to the office card and records the office');
+    // The office stops covering Installation: the agent pays with their own card again.
+    await User.updateOne({ _id: officeAgent._id }, { $set: { officeServices: ['Removal'] } });
+    check(!(await officeCardInfo(String(officeAgent._id), 'Installation')).via, 'an uncovered service has no office card');
+    const ownPaid = await chargeOrder(ownOrder.orderNumber, agentVisa.id, officeAgent);
+    const ownPi = await stripe.paymentIntents.retrieve(((await Order.findById(ownOrder._id).lean()) as any).payment.intentId);
+    check(ownPaid.paymentStatus === 'Paid' && ownPi.customer === oaCustomerId, 'an uncovered service is charged to the agent own card');
   } finally {
+    if (officeCustomerId) await stripe.customers.del(officeCustomerId).catch(() => undefined);
+    if (oaCustomerId) await stripe.customers.del(oaCustomerId).catch(() => undefined);
+    await Order.deleteMany({ _id: { $in: [officeOrder._id, ownOrder._id] } });
+    await Notification.deleteMany({ referenceId: { $in: [officeOrder.orderNumber, ownOrder.orderNumber] } });
+    await User.deleteMany({ _id: { $in: [office._id, officeAgent._id] } });
     if (customerId) await stripe.customers.del(customerId).catch(() => undefined);
     if (leadCustomerId) await stripe.customers.del(leadCustomerId).catch(() => undefined);
     await Order.deleteMany({ _id: { $in: [order._id, declineOrder._id, leadOrder._id] } });

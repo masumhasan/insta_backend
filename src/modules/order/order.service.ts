@@ -1,3 +1,4 @@
+import { assertSignCompanyCanEdit, requirePaymentOrInvoiceLater } from './order.lock';
 import { Order } from './order.model';
 import { geocodeAddress } from '../geo/geocode.service';
 import { OrderMediaService } from './order.media.service';
@@ -543,7 +544,8 @@ export class OrderService {
       paymentMethod,
       // Customers cannot mark their own order paid. With Stripe on, card orders stay Unpaid until POST /payments/orders/:id/charge succeeds;
       // without Stripe keys the old behaviour stays (card orders recorded as Paid). Invoice orders stay Unpaid.
-      paymentStatus: (paymentMethod === 'prepaid' && (paidFromBalance ? 'Paid' : 'Unpaid')) || (staffOrder && payload.paymentStatus) || (paymentMethod === 'invoice' || isStripeConfigured() ? 'Unpaid' : 'Paid'),
+      // A $0.00 order (for example a removal with no fee) has nothing to collect.
+      paymentStatus: (numericTotal <= 0 && 'Paid') || (paymentMethod === 'prepaid' && (paidFromBalance ? 'Paid' : 'Unpaid')) || (staffOrder && payload.paymentStatus) || (paymentMethod === 'invoice' || isStripeConfigured() ? 'Unpaid' : 'Paid'),
       poNumber: payload.poNumber || '',
       appointmentTime: payload.appointmentTime || '',
       onsiteDuration: Number(payload.onsiteDuration) || 60,
@@ -598,7 +600,7 @@ export class OrderService {
     return { id: order.orderNumber, _id: order._id.toString(), status: order.status };
   }
 
-  static async updateOrder(id: string, payload: any, currentUser?: any) {
+  static async updateOrder(id: string, payload: any, currentUser?: any, viaAdmin?: unknown) {
     const order = await Order.findOne({
       $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { orderNumber: id }],
     });
@@ -628,6 +630,10 @@ export class OrderService {
       }
     }
 
+    // Installed / Completed: the Sign Company can no longer change the address, technician or due date.
+    if (payload.address && payload.address !== order.address) assertSignCompanyCanEdit(order, currentUser, viaAdmin, 'address');
+    if ((payload.installerName !== undefined && payload.installerName !== order.installerName) || (payload.installerId !== undefined && payload.installerId !== order.installerId)) assertSignCompanyCanEdit(order, currentUser, viaAdmin, 'technician');
+    if (payload.dueDate && payload.dueDate !== order.dueDate) assertSignCompanyCanEdit(order, currentUser, viaAdmin, 'due date');
     assertDesignOrderEdit(order, payload);
     const prevStatus = order.status;
     if (payload.status) order.status = payload.status;
@@ -698,12 +704,15 @@ export class OrderService {
 
   static async assignInstaller(
     id: string,
-    installer: { name: string; email: string; id?: string; unassign?: boolean }
+    installer: { name: string; email: string; id?: string; unassign?: boolean; invoiceLater?: boolean },
+    currentUser?: any,
+    viaAdmin?: unknown
   ) {
     const order = await Order.findOne({
       $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { orderNumber: id }],
     });
     if (!order) throw new AppError('Order not found.', 404);
+    assertSignCompanyCanEdit(order, currentUser, viaAdmin, 'technician');
 
     // Unassign: clear the technician and put the job back in the pending queue to be worked later.
     if (installer.unassign || !String(installer.name || '').trim()) {
@@ -716,6 +725,7 @@ export class OrderService {
     }
     // Custom-print orders are dispatched only once the design is approved and production is done (409 otherwise).
     assertDispatchAllowed(order);
+    requirePaymentOrInvoiceLater(order, installer.invoiceLater);
 
     order.installerName = installer.name;
     order.installerEmail = String(installer.email || '').toLowerCase();

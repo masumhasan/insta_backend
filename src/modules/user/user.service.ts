@@ -21,6 +21,7 @@ export interface IGetUsersQuery {
   teamLeadStatus?: string;
   page?: string | number;
   limit?: string | number;
+  sort?: string;
 }
 
 export class UserService {
@@ -67,7 +68,10 @@ export class UserService {
 
     const [total, users] = await Promise.all([
       User.countDocuments(filter),
-      User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      (query.sort === 'name'
+        ? User.find(filter).sort({ name: 1 }).collation({ locale: 'en' })
+        : User.find(filter).sort({ createdAt: -1 })
+      ).skip(skip).limit(limit).lean(),
     ]);
 
     const stats = await customerStats(users.filter((u: any) => u.role === 'Agent').map((u: any) => String(u._id)));

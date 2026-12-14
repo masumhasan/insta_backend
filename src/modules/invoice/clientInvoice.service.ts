@@ -3,7 +3,8 @@ import { Order } from '../order/order.model';
 import { NotificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/apiError';
 import { formatUsDate, usDatesInText } from '../../utils/formatUsDate';
-import { buildInvoicePdfBuffer, type IPdfLine } from './invoice.pdf';
+import { buildClientInvoicePdf } from './clientInvoice.pdf';
+import { loadBillTo, loadInvoiceCompany } from './invoice.company';
 import { Counter, nextSequence } from '../inventory/counter.model';
 import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
 import { invoiceBalance, parseRecordPayment } from './clientInvoice.payments';
@@ -319,52 +320,29 @@ export class ClientInvoiceService {
     const doc = await findClientInvoiceOrThrow(id);
     await assertInvoiceVisible(doc, user);
     const inv: IClientInvoiceDocument = doc;
-    const refundedTotal = (inv.refunds || []).reduce((s, r) => s + (Number(r.amount) || 0), 0);
     const breakdown = invoiceBreakdown(inv, (await ordersForInvoices([inv])).get(String(inv.orderId)) || null);
 
-    const lines: IPdfLine[] = [
-      { text: `Invoice Number: ${inv.invoiceNo}`, bold: true, size: 11 },
-      { text: `Order ID: ${inv.orderId || 'N/A'}    |    Service Type: ${inv.type}` },
-      { text: `Order Date: ${formatUsDate(inv.orderDate, { dayFirst: true })}    |    Due Date: ${formatUsDate(inv.dueDate) || 'Due on Receipt'}` },
-      { text: `Payment Status: ${inv.payment}${inv.paymentMethod ? ` (${inv.paymentMethod})` : ''}`, bold: true },
-      ...(inv.paymentDate ? [{ text: `Paid Date: ${formatUsDate(inv.paymentDate)}${inv.paymentReference ? `  Ref: ${inv.paymentReference}` : ''}` }] : []),
-      { text: '' },
-      { text: 'BILL TO', bold: true, size: 11 },
-      { text: `${inv.clientName}${inv.clientEmail ? ` (${inv.clientEmail})` : ''}` },
-      { text: `Property / Address: ${inv.address || 'N/A'}` },
-      { text: '' },
-      { text: 'SERVICES', bold: true, size: 11 },
-      ...breakdown.lineItems.map((li) => ({
-        text: `  - ${li.label}   x${li.quantity}   @ $${Number(li.unitPrice).toFixed(2)}   = $${Number(li.total).toFixed(2)}`,
-      })),
-      { text: '' },
-      { text: 'FEES, TAXES & DISCOUNTS', bold: true, size: 11 },
-      ...(breakdown.feeLines.length
-        ? breakdown.feeLines.map((f) => ({ text: `  - ${f.label}: ${f.amount < 0 ? '-' : ''}$${Math.abs(f.amount).toFixed(2)}` }))
-        : [{ text: '  - None' }]),
-      { text: '' },
-      { text: `TOTAL AMOUNT: $${Number(inv.price).toFixed(2)}`, bold: true, size: 12 },
-      ...((inv.payments || []).length
-        ? [
-            { text: '' },
-            { text: 'PAYMENTS RECEIVED', bold: true },
-            ...inv.payments.map((p) => ({ text: `  - [${formatUsDate(p.date)}] ${p.method}${p.reference ? ` (${p.reference})` : ''}: ${Number(p.amount).toFixed(2)}` })),
-            { text: `Balance due: ${invoiceBalance(inv).balanceDue.toFixed(2)}`, bold: true },
-          ]
-        : []),
-      ...(refundedTotal > 0
-        ? [
-            { text: '' },
-            { text: `REFUNDS APPLIED (-$${refundedTotal.toFixed(2)})`, bold: true },
-            ...inv.refunds.map((r) => ({ text: `  - [${usDatesInText(r.createdAt)}] ${r.type}: $${Number(r.amount).toFixed(2)} (${r.reason})` })),
-          ]
-        : []),
-    ];
-
-    return {
-      filename: `${inv.invoiceNo.replace(/[^a-zA-Z0-9_-]/g, '')}.pdf`,
-      buffer: buildInvoicePdfBuffer(`Client Invoice ${inv.invoiceNo}`, lines),
-    };
+    const [company, billTo] = await Promise.all([loadInvoiceCompany(), loadBillTo(inv)]);
+    const buffer = await buildClientInvoicePdf({
+      company,
+      invoiceNo: inv.invoiceNo,
+      issued: formatUsDate(inv.createdAt),
+      status: `${inv.payment}${inv.paymentMethod ? ` (${inv.paymentMethod})` : ''}`,
+      billTo: billTo.lines,
+      agent: billTo.agent,
+      orderDate: formatUsDate(inv.orderDate, { dayFirst: true }),
+      dueDate: formatUsDate(inv.dueDate),
+      type: inv.type,
+      code: inv.orderId || inv.invoiceNo,
+      address: inv.address || '',
+      services: breakdown.lineItems.map((li) => ({ label: li.label, quantity: li.quantity, total: Number(li.total) })),
+      fees: breakdown.feeLines,
+      total: Number(inv.price),
+      payments: (inv.payments || []).map((p) => ({ label: `${formatUsDate(p.date)} ${p.method}${p.reference ? ` (${p.reference})` : ''}`, amount: Number(p.amount) })),
+      refunds: (inv.refunds || []).map((r) => ({ label: `${usDatesInText(r.createdAt)} ${r.type}${r.reason ? ` - ${r.reason}` : ''}`, amount: Number(r.amount) })),
+      balanceDue: invoiceBalance(inv).balanceDue,
+    });
+    return { filename: `${inv.invoiceNo.replace(/[^a-zA-Z0-9_-]/g, '')}.pdf`, buffer };
   }
 }
 

@@ -50,8 +50,8 @@ export const deleteMaterial = asyncHandler(async (req: Request, res: Response) =
 });
 
 // Packages
-export const getPackages = asyncHandler(async (_req: Request, res: Response) => {
-  const data = await CatalogService.getPackages();
+export const getPackages = asyncHandler(async (req: Request, res: Response) => {
+  const data = await CatalogService.getPackages(isStaff((req as any).user));
   return ApiResponse.success(res, 200, 'Packages retrieved successfully', data);
 });
 

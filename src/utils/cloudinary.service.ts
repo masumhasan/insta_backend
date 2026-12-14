@@ -19,6 +19,7 @@ const VALID_FOLDERS = new Set([
   'services',
   'inventory',
   'announcements',
+  'academy',
   'company',
   'designs',
   'assets',

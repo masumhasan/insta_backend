@@ -39,7 +39,7 @@ export const importCsvOrders = asyncHandler(async (req: Request, res: Response) 
 
 export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
   const id = req.params.id as string;
-  const order = await OrderService.updateOrder(id, req.body, (req as any).user);
+  const order = await OrderService.updateOrder(id, req.body, (req as any).user, (req as any).impersonatedBy);
   return ApiResponse.success(res, 200, 'Order updated successfully', order);
 });
 
@@ -51,7 +51,8 @@ export const assignInstaller = asyncHandler(async (req: Request, res: Response) 
     email: installerEmail,
     id: installerId,
     unassign: unassign === true || unassign === 'true',
-  });
+    invoiceLater: req.body.invoiceLater === true || req.body.invoiceLater === 'true',
+  }, (req as any).user, (req as any).impersonatedBy);
   return ApiResponse.success(
     res,
     200,
@@ -103,7 +104,8 @@ export const requestDueDateChange = asyncHandler(async (req: Request, res: Respo
       ...req.body,
       requestedBy: req.body?.requestedBy || (req as any).user?.name,
     },
-    (req as any).user
+    (req as any).user,
+    (req as any).impersonatedBy
   );
   return ApiResponse.success(res, 200, 'Due date request updated successfully', result);
 });

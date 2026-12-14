@@ -5,8 +5,9 @@ import { User } from '../auth/user.model';
 import { NotificationService } from '../notification/notification.service';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { AppError } from '../../utils/apiError';
-import { getStripe, isStripeError } from './stripe.client';
+import { getStripe, isStripeConfigured, isStripeError } from './stripe.client';
 import { assertOwnedCard, getCustomerId, listCards } from './card.service';
+import { billingAccountId, officeCardPayer } from './prepaid.service';
 
 /** A charge that has been running longer than this is treated as abandoned (crashed request) and may be retried. */
 const LOCK_STALE_MS = 2 * 60 * 1000;
@@ -34,6 +35,20 @@ const payerIdFor = (order: any, currentUser: any): string => {
   return id;
 };
 
+/** The office whose saved card pays this order (the payer's active office covers this service), else null. */
+const officePayer = async (order: any, currentUser: any) => {
+  const account = isStaff(currentUser) ? String(order.payment?.payerId || order.agentId || '') : await billingAccountId(currentUser, order.agentId);
+  return account ? officeCardPayer(account, order.type) : null;
+};
+
+/** What the checkout shows for an agent whose office pays by card: the office's default card (or none yet). */
+export const officeCardInfo = async (accountId: string, orderType?: string) => {
+  const via = await officeCardPayer(accountId, orderType);
+  if (!via || !isStripeConfigured()) return { via, card: null };
+  const [card] = await listCards(await getCustomerId(via.id));
+  return { via, card: card || null };
+};
+
 const orderAmountCents = (order: any): number => {
   const total = Number(order.totalAmount) || Number(String(order.price || '').replace(/[^0-9.-]/g, '')) || 0;
   // An extra charge on an already-paid order leaves the collected part in amountSettled; only the rest is charged.
@@ -48,6 +63,20 @@ const syncInvoice = (orderNumber: string, set: Record<string, any>) =>
 /** Cards that can pay this order (the customer's cards for staff, the caller's own cards otherwise). */
 export const cardsForOrder = async (ref: string, currentUser: any) => {
   const order = await loadVisibleOrder(ref, currentUser);
+  const via = await officePayer(order, currentUser);
+  if (via) {
+    // The office pays: show its default card only (the agent never sees or picks the office's other cards; staff see them all).
+    const all = await listCards(await getCustomerId(via.id));
+    return {
+      orderId: order.orderNumber,
+      customerName: via.name,
+      amount: orderAmountCents(order) / 100,
+      paymentStatus: order.paymentStatus,
+      lastError: order.payment?.lastError?.message || '',
+      canManageCards: false,
+      cards: isStaff(currentUser) ? all : all.slice(0, 1),
+    };
+  }
   const payerId = payerIdFor(order, currentUser);
   const cards = await listCards(await getCustomerId(payerId));
   const payerName =
@@ -104,7 +133,18 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
   const amount = orderAmountCents(order);
   if (amount < 50) throw new AppError('The order total must be at least $0.50 to charge a card.', 400);
 
-  const customerId = await getCustomerId(payerIdFor(order, currentUser));
+  // When the payer's office covers this service, the OFFICE's card is charged (its default card unless staff pick another of its cards).
+  const via = await officePayer(order, currentUser);
+  let customerId: string | null;
+  if (via) {
+    customerId = await getCustomerId(via.id);
+    const officeCards = await listCards(customerId);
+    const chosen = officeCards.find((c) => c.id === paymentMethodId) || officeCards[0];
+    if (!chosen) throw new AppError(`${via.name || 'The office'} has no saved card yet. Ask the office to add a card, or choose another payment method.`, 400);
+    paymentMethodId = chosen.id;
+  } else {
+    customerId = await getCustomerId(payerIdFor(order, currentUser));
+  }
   if (!customerId) throw new AppError('There are no saved cards on this account.', 400);
   const pm = await assertOwnedCard(customerId, paymentMethodId);
   const card: CardLabel = { brand: pm.card?.brand || 'card', last4: pm.card?.last4 || '' };
@@ -136,7 +176,7 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
         off_session: true,
         confirm: true,
         description: `Instapost order ${order.orderNumber}`,
-        metadata: { orderId: String(order._id), orderNumber: order.orderNumber, chargedBy: by },
+        metadata: { orderId: String(order._id), orderNumber: order.orderNumber, chargedBy: by, ...(via ? { officeId: via.id } : {}) },
       },
       { idempotencyKey: `order-${order._id}-charge-${attempt}` }
     );
@@ -170,7 +210,7 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
     fresh.paymentMethod = 'credit_card';
     fresh.amountSettled = 0;
     // The key is spent: a later charge (an extra added to this paid order) needs its own idempotency key.
-    fresh.payment = { ...(fresh.payment || {}), attempts: attempt + 1, intentId: intent.id, paidAt: new Date(), card, lastError: undefined, lockedAt: null };
+    fresh.payment = { ...(fresh.payment || {}), attempts: attempt + 1, intentId: intent.id, paidAt: new Date(), card, lastError: undefined, lockedAt: null, ...(via ? { officeId: via.id, officeName: via.name } : {}) };
     fresh.markModified('payment');
     await fresh.save();
     if (Number(locked.amountSettled) > 0) {
@@ -186,7 +226,7 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
     await NotificationService.safeNotify({
       recipientRole: 'Sign company',
       title: `Payment Processed (${fresh.orderNumber})`,
-      message: `$${(amount / 100).toFixed(2)} charged to ${card.brand} •••• ${card.last4} by ${by}. Status: ${fresh.status}.`,
+      message: `$${(amount / 100).toFixed(2)} charged to ${via ? `${via.name || 'office'} ` : ''}${card.brand} •••• ${card.last4} by ${by}. Status: ${fresh.status}.`,
       type: 'order',
       referenceId: fresh.orderNumber,
     });

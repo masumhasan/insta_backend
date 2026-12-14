@@ -149,6 +149,23 @@ export class InventoryReturnService {
       createdBy: record.recoveredBy,
     });
 
+    // An item the technician found on site (not on the original order) is added to the order it was picked up on, and the
+    // sign company is told so it can charge the extra pickup (extra charge on the order).
+    if (cond === 'new_item' && linkedOrder) {
+      await Order.updateOne(
+        { _id: linkedOrder._id },
+        { $push: { 'specifications.foundItems': { id: String(record._id), name: itemName, quantity: qty, foundBy: record.recoveredBy, foundAt: new Date().toISOString() } } }
+      );
+      await NotificationService.safeNotify({
+        recipientRole: 'Sign company',
+        title: `Extra item picked up (${linkedOrder.orderNumber})`,
+        message: `${record.recoveredBy} picked up ${itemName} (x${qty}), which was not on the order. Add an extra charge if it should be billed.`,
+        type: 'order',
+        referenceId: linkedOrder.orderNumber,
+        createdBy: record.recoveredBy,
+      });
+    }
+
     if (inventoryDoc && cond === 'reusable' && !fieldStaff) {
       inventoryDoc.available = (inventoryDoc.available || 0) + qty;
       inventoryDoc.installed = Math.max(0, (inventoryDoc.installed || 0) - qty);
