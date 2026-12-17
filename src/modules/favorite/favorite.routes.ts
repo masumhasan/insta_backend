@@ -10,7 +10,7 @@ router.use(authenticate);
 router.get(
   '/',
   asyncHandler(async (req: Request, res: Response) =>
-    ApiResponse.success(res, 200, 'Favorites retrieved', await FavoriteService.list((req as any).user))
+    ApiResponse.success(res, 200, 'Favorites retrieved', await FavoriteService.list((req as any).user, req.query.agentId))
   )
 );
 router.post(
@@ -28,7 +28,7 @@ router.patch(
 router.delete(
   '/:id',
   asyncHandler(async (req: Request, res: Response) =>
-    ApiResponse.success(res, 200, 'Favorite deleted', await FavoriteService.remove((req as any).user, String(req.params.id)))
+    ApiResponse.success(res, 200, 'Favorite deleted', await FavoriteService.remove((req as any).user, String(req.params.id), req.query.agentId))
   )
 );
 

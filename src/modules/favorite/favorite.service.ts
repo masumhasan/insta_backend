@@ -1,7 +1,10 @@
 import { Favorite } from './favorite.model';
 import { AppError } from '../../utils/apiError';
+import { STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 
-const ownerOf = (user: any): string => String(user?.parentAgentId || user?._id || '');
+// Staff placing an order for an agent/office read and save that customer's favorites, not their own.
+const ownerOf = (user: any, agentId?: unknown): string =>
+  agentId && STAFF_ROLES.includes(user?.role) ? String(agentId) : String(user?.parentAgentId || user?._id || '');
 
 const format = (f: any) => ({
   id: String(f._id),
@@ -23,15 +26,15 @@ const cleanLayout = (layout: unknown) => {
 };
 
 export class FavoriteService {
-  static async list(user: any) {
-    const items = await Favorite.find({ ownerId: ownerOf(user) }).sort({ isDefault: -1, createdAt: -1 }).lean();
+  static async list(user: any, agentId?: unknown) {
+    const items = await Favorite.find({ ownerId: ownerOf(user, agentId) }).sort({ isDefault: -1, createdAt: -1 }).lean();
     return items.map(format);
   }
 
   static async create(user: any, payload: any) {
     const name = String(payload.name || '').trim();
     if (!name) throw new AppError('Please name this favorite.', 400);
-    const ownerId = ownerOf(user);
+    const ownerId = ownerOf(user, payload.agentId);
     if (payload.isDefault) await Favorite.updateMany({ ownerId }, { $set: { isDefault: false } });
     const doc = await Favorite.create({
       ownerId,
@@ -58,8 +61,8 @@ export class FavoriteService {
     return format(doc.toObject());
   }
 
-  static async remove(user: any, id: string) {
-    const res = await Favorite.deleteOne({ _id: id, ownerId: ownerOf(user) });
+  static async remove(user: any, id: string, agentId?: unknown) {
+    const res = await Favorite.deleteOne({ _id: id, ownerId: ownerOf(user, agentId) });
     if (!res.deletedCount) throw new AppError('Favorite not found.', 404);
     return { success: true };
   }

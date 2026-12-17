@@ -150,7 +150,7 @@ export class InventoryReturnService {
     });
 
     // An item the technician found on site (not on the original order) is added to the order it was picked up on, and the
-    // sign company is told so it can charge the extra pickup (extra charge on the order).
+    // sign company is told so it can charge the Extra Removal Services (extra charge on the order).
     if (cond === 'new_item' && linkedOrder) {
       await Order.updateOne(
         { _id: linkedOrder._id },
@@ -159,7 +159,7 @@ export class InventoryReturnService {
       await NotificationService.safeNotify({
         recipientRole: 'Sign company',
         title: `Extra item picked up (${linkedOrder.orderNumber})`,
-        message: `${record.recoveredBy} picked up ${itemName} (x${qty}), which was not on the order. Add an extra charge if it should be billed.`,
+        message: `${record.recoveredBy} picked up ${itemName} (x${qty}), which was not on the order. Add an Extra Removal Services charge if it should be billed.`,
         type: 'order',
         referenceId: linkedOrder.orderNumber,
         createdBy: record.recoveredBy,

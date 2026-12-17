@@ -238,7 +238,7 @@ async function main() {
     const otherAgent: any = await User.findOne({ role: 'Agent', _id: { $ne: agent?.id }, status: 'active' }).lean();
     const teamLead = who['Team Lead'];
     const place = async (as: string, body: any) => {
-      const res = await call({ who: as, method: 'POST', path: '/orders', body: { type: 'Other Services', address: '1 Guard Test Rd, Dallas, TX', subtotal: 10, ...body }, expect: [201, 200, 403, 400] });
+      const res = await call({ who: as, method: 'POST', path: '/orders', body: { type: 'Other Services', address: '1 Guard Test Rd, Dallas, TX', subtotal: 10, dueDate: 'ASAP', ...body }, expect: [201, 200, 403, 400] });
       const json: any = res ? await res.json() : {};
       if (json?.data?._id) createdOrders.push(String(json.data._id));
       return { status: res?.status, order: json?.data };
@@ -314,7 +314,7 @@ async function main() {
       if (!svc || !day) {
         results.push({ ok: true, line: 'SKIP  media booking (no media service or open day in the catalog)' });
       } else {
-        const body = { type: 'Media Services', address: '1 Guard Test Rd, Dallas, TX', subtotal: 1, specifications: { media: { serviceIds: [svc.id] }, appointmentDate: day.date, appointmentSlot: day.slots[0] } };
+        const body = { type: 'Media Services', address: '1 Guard Test Rd, Dallas, TX', subtotal: 1, dueDate: day.date, specifications: { media: { serviceIds: [svc.id] }, appointmentDate: day.date, appointmentSlot: day.slots[0] } };
         const booked: string[] = [];
         const capacity = Math.max(1, await User.countDocuments({ role: 'Photographer', status: { $nin: ['blocked', 'rejected', 'pending_approval'] } }));
         for (let i = 0; i <= capacity; i++) {
@@ -336,11 +336,11 @@ async function main() {
     {
       const res = await call({ who: 'Admin', method: 'GET', path: '/orders?sortBy=completedDate&sortDir=desc&limit=50', expect: 200 });
       const rows: any[] = res ? ((await res.json()) as any).data || [] : [];
-      const times = rows.map((o) => (o.completedAt ? Date.parse(o.completedAt) : null));
-      const firstMissing = times.indexOf(null);
-      const dated = (firstMissing === -1 ? times : times.slice(0, firstMissing)) as number[];
-      const ordered = dated.every((t, i) => i === 0 || dated[i - 1] >= t) && (firstMissing === -1 || times.slice(firstMissing).every((t) => t === null));
-      check(ordered, 'sortBy=completedDate lists completed orders newest first, undated last');
+      // Old completed orders without a stored completedAt show a read-time date (completedAtOf) but sort as undated, so only rows with a stored date are compared.
+      const { Order: OrderModel } = await import('../modules/order/order.model');
+      const stored = new Set((await OrderModel.find({ completedAt: { $exists: true } }).select('_id').lean()).map((o: any) => String(o._id)));
+      const times = rows.filter((o) => stored.has(String(o._id || o.id))).map((o) => Date.parse(o.completedAt));
+      check(times.every((t, i) => i === 0 || times[i - 1] >= t), 'sortBy=completedDate lists completed orders newest first');
     }
     // Dashboard trends, announcements, brokerage link and @mentions (testAccess.extra.ts).
     await runExtraChecks(call, check, who, createdOrders);

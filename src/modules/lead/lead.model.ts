@@ -12,6 +12,10 @@ export interface ILeadDocument extends Document {
   contactNote: string;
   lastContactDate: string;
   nextContactDate: string;
+  /** CRM Details (same fields as an agent's CRM details: contact type, agent value, social links...). */
+  crm: Record<string, string>;
+  /** Internal CRM notes, newest first. */
+  notes: { id: string; text: string; author: string; initials: string; createdAt: string; mentions: string[] }[];
   status: 'open' | 'converted';
   convertedUserId: string;
   convertedAt?: Date;
@@ -30,6 +34,8 @@ const leadSchema = new Schema<ILeadDocument>(
     contactNote: { type: String, default: '' },
     lastContactDate: { type: String, default: '' },
     nextContactDate: { type: String, default: '' },
+    crm: { type: Schema.Types.Mixed, default: {} },
+    notes: { type: [{ _id: false, id: String, text: String, author: String, initials: String, createdAt: String, mentions: [String] }], default: [] },
     status: { type: String, enum: ['open', 'converted'], default: 'open', index: true },
     convertedUserId: { type: String, default: '' },
     convertedAt: { type: Date },

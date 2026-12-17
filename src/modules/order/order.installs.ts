@@ -31,7 +31,7 @@ export async function withLatestChange<T extends { _id: string }>(rows: T[]): Pr
         notes: String(s.notes || ''),
         lockboxCode: String(s.lockboxCode || ''),
         newLockbox: s.newLockbox?.name ? { id: String(s.newLockbox.id || ''), name: String(s.newLockbox.name) } : null,
-        pieces: (Array.isArray(s.changePieces) ? s.changePieces : []).map((p: any) => ({ post: Number(p?.post) || 1, slot: String(p?.slot || ''), slotName: String(p?.slotName || ''), name: String(p?.name || '') })),
+        pieces: (Array.isArray(s.changePieces) ? s.changePieces : []).map((p: any) => ({ post: Number(p?.post) || 1, slot: String(p?.slot || ''), slotName: String(p?.slotName || ''), name: String(p?.name || ''), to: p?.to?.name ? { id: String(p.to.id || ''), name: String(p.to.name), image: String(p.to.image || '') } : null })),
       },
     };
   });

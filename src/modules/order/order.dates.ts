@@ -1,4 +1,5 @@
-import { scheduledStatusFor, pendingStatusFor } from './order.workflow';
+import { AppError } from '../../utils/apiError';
+import { scheduledStatusFor, pendingStatusFor, normalizeStatus } from './order.workflow';
 import { rescheduleClosed, type ReschedulePolicy } from './order.reschedulePolicy';
 
 /**
@@ -74,6 +75,12 @@ const toDate = (v: any): Date | null => {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
 };
+/**
+ * The day the technician finished the order. Orders completed before completedAt was stamped fall back to the last time
+ * they were saved (shortcut: approximate for those old rows; run a one-off backfill if exact dates are needed).
+ */
+export const completedAtOf = (o: any): Date | null =>
+  toDate(o.completedAt) || (isCompletionStatus(String(o.type || ''), normalizeStatus(o.status)) ? toDate(o.updatedAt) : null);
 const dayIndex = (d: Date) => Math.floor(d.getTime() / DAY_MS);
 
 /**
@@ -107,3 +114,11 @@ export const canRescheduleFor = (o: any, user?: { role?: string }, policy?: Resc
   canCustomerReschedule(o) &&
   !/^rush$/i.test(String(o.dueDate || '')) &&
   !(policy && rescheduleClosed(String(o.dueDate || ''), policy));
+
+/** Every new order needs a due date: a real date, ASAP or Rush ("Standard" or blank is refused). */
+export function assertDueDate(dueDate: unknown): void {
+  const s = String(dueDate ?? '').trim();
+  if (!/^(asap|rush)$/i.test(s) && !parseFlexibleDate(s)) {
+    throw new AppError('A due date is required: pick a date, or choose ASAP or Rush.', 400);
+  }
+}

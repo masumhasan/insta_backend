@@ -143,6 +143,27 @@ export async function topUpPrepaid(userId: string, amount: unknown, note: unknow
   return billingOptions(userId);
 }
 
+/**
+ * Staff only: takes money off the balance when the customer is refunded outside an order (e.g. they cancel services).
+ * One atomic update that only succeeds while the balance covers it, so it can never go below zero. Recorded as a
+ * "Refund" line with the reason. `amount` defaults to the whole balance. The refund itself is paid back by hand.
+ */
+export async function withdrawPrepaid(userId: string, amount: unknown, reason: unknown, staff: any) {
+  if (!OBJECT_ID.test(userId)) throw new AppError('Invalid user id.', 400);
+  const why = String(reason || '').trim().slice(0, 200);
+  if (!why) throw new AppError('Give a reason for removing the balance.', 400);
+  const current: any = await User.findById(userId).select('prepaidBalanceCents').lean();
+  if (!current) throw new AppError('User not found.', 404);
+  const cents = amount === undefined || amount === null || amount === '' ? Number(current.prepaidBalanceCents) || 0 : toCents(Number(amount));
+  if (!Number.isFinite(cents) || cents <= 0) throw new AppError('There is no balance to remove, or the amount is not valid.', 400);
+  const updated: any = await User.findOneAndUpdate({ _id: userId, prepaidBalanceCents: { $gte: cents } }, { $inc: { prepaidBalanceCents: -cents } }, { new: true })
+    .select('prepaidBalanceCents')
+    .lean();
+  if (!updated) throw new AppError('The amount is more than the current balance.', 409);
+  await record(userId, 'refund', -cents, updated.prepaidBalanceCents, { note: `Balance refunded: ${why}`, by: staff?.name || 'Staff' });
+  return { ...(await billingOptions(userId)), history: await prepaidHistory(userId) };
+}
+
 export async function prepaidHistory(userId: string) {
   if (!OBJECT_ID.test(userId)) throw new AppError('Invalid user id.', 400);
   const rows: any[] = await PrepaidEntry.find({ userId }).sort({ createdAt: -1 }).limit(50).lean();
@@ -168,7 +189,7 @@ export async function removePrepaidEntry(userId: string, entryId: string) {
   const entry: any = await PrepaidEntry.findOne({ _id: entryId, userId }).lean();
   if (!entry) throw new AppError('Balance record not found.', 404);
   if (!['top_up', 'adjustment'].includes(entry.type)) {
-    throw new AppError('Order and refund lines belong to an order. Cancel or refund the order instead.', 409);
+    throw new AppError('Order and refund lines cannot be removed here. Cancel or refund the order instead.', 409);
   }
   const cents = Number(entry.amountCents) || 0;
   const updated = await User.findOneAndUpdate({ _id: userId, prepaidBalanceCents: { $gte: cents } }, { $inc: { prepaidBalanceCents: -cents } });

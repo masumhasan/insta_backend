@@ -12,8 +12,10 @@ export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T
   const ids = [...new Set(items.map((i) => i.itemId).filter(Boolean))];
   // Checklist rows rename the product ("Post 1 · Sign #2"), so match on the plain inventory name.
   const plain = (i: any) => String(i.group || i.product || '').replace(/^Post \d+ · /, '').replace(/ #\d+$/, '').trim();
-  // A lockbox line is `lockbox-<inventory id>`: that exact item gives the serial number (not another lockbox with the same name).
-  const oidOf = (i: any) => /^lockbox-([0-9a-f]{24})$/i.exec(String(i.id || ''))?.[1];
+  // Order-form lines carry the exact inventory id in their line id (`post1-<id>`, `post1-top1-<id>`, `lockbox-<id>`, `sign-<id>-2`,
+  // and `rm-...` for removals). The label on the line ("3 foot, Slider Post, Black", "Coming Soon (Top Rider 1)") is not the
+  // inventory product name, so the id is the reliable link to its warehouse, shelf, serial and barcodes.
+  const oidOf = (i: any) => /(?:^|-)([0-9a-f]{24})(?:-\d+)?$/i.exec(String(i.id || ''))?.[1];
   const oids = [...new Set(items.map(oidOf).filter(Boolean))] as string[];
   const names = [...new Set(items.flatMap((i) => [String(i.product || '').trim(), plain(i)]).filter(Boolean))];
   const inv: any[] = await Inventory.find({ $or: [{ itemId: { $in: ids } }, { product: { $in: names } }, { _id: { $in: oids } }] })

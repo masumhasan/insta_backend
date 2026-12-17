@@ -301,7 +301,8 @@ export class CatalogService {
   // Service Items (Services, Sign Types, Sizes, Delivery Methods, Installer Charges, Trip Charges)
   static async getServiceItems(type: string, viewer?: { role?: string }) {
     const staffViewer = isStaff(viewer as any);
-    const found = await ServiceItem.find({ type }).sort({ createdAt: -1 }).lean();
+    // Sign types read in the order they were added (the newest is the last number); everything else is newest first.
+    const found = await ServiceItem.find({ type }).sort({ createdAt: type === 'sign_type' ? 1 : -1 }).lean();
     // Services follow their Display Order (lower first) when set, otherwise newest first.
     const items = type === 'settings_service' ? found.sort(byDisplayOrder((i: any) => i.options?.displayOrder)) : found;
     const rows = items.map((i: any) => ({

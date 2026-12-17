@@ -1,13 +1,14 @@
 import { Order } from './order.model';
 import { Warehouse } from '../catalog/warehouse.model';
 import { User } from '../auth/user.model';
+import { assertNotOnPaymentHold } from './order.lock';
 import { optimizeRouteWaypoints, attachRoadGeometry } from './route.helper';
 import { geocodeAddress, mapWithConcurrency } from '../geo/geocode.service';
 import { AppError } from '../../utils/apiError';
 import { assertNoBase64 } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 import { fieldPhotos, normalizePhotos } from './order.photos';
-import { fieldLastDay, inFieldWindow } from './order.query';
+import { fieldLastDay, fieldDayStart, inFieldWindow } from './order.query';
 import { getReschedulePolicy } from './order.reschedulePolicy';
 
 export { normalizePhotos };
@@ -21,6 +22,7 @@ export class OrderMediaService {
       $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { orderNumber: id }],
     });
     if (!order) throw new AppError('Order not found.', 404);
+    assertNotOnPaymentHold(order);
 
     let imageUrl = input.imageUrl || input.photoUrl || '';
     let publicId = input.publicId || '';
@@ -101,8 +103,10 @@ export class OrderMediaService {
 
     let orders = await Order.find(orderFilter).sort({ createdAt: 1 }).lean();
     if (currentUser?.role === 'Installer' || currentUser?.role === 'Photographer') {
-      const lastDay = fieldLastDay((await getReschedulePolicy()).timezone);
-      orders = orders.filter((o: any) => inFieldWindow(o, lastDay));
+      const { timezone } = await getReschedulePolicy();
+      const lastDay = fieldLastDay(timezone);
+      const dayStart = fieldDayStart(timezone);
+      orders = orders.filter((o: any) => inFieldWindow(o, lastDay, dayStart));
     }
     const orderedWarehouses = query.warehouseId
       ? [

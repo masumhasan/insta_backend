@@ -93,40 +93,46 @@ function otherRows(specs: any): Row[] {
 
 function changeRows(order: Orderish, rows: Row[]): Row[] {
   const s = order.specifications || {};
-  // Every item the change touches (a new lockbox, a panel or rider to swap) is one line with the condition of what comes off.
-  const out: Row[] = rows.map((r) => base(String(r.id), String(r.product || 'Item'), { kind: 'change', condition: 'reusable', note: String(r.instruction || ''), itemId: r.itemId || '', owner: r.owner || '', imageUrl: r.imageUrl || '', checked: !!r.checked, checkedAt: r.checkedAt || '', checkedBy: r.checkedBy || '' }));
+  // Two cards, never mixed: what is on the sign now ("Original install", with the condition of what comes off) and what the installer brings.
+  const original = (r: Row): Row => ({ ...r, kind: 'change', condition: 'reusable', group: 'Original install (being replaced)', groupNote: 'What is on the property now' });
+  const added = (r: Row): Row => ({ ...r, kind: 'change', group: 'New / replacement items', groupNote: 'What the installer brings' });
+  const oldRows: Row[] = [];
+  const newRows: Row[] = rows.map((r) => added(base(String(r.id), String(r.product || 'Item'), { note: String(r.instruction || ''), itemId: r.itemId || '', owner: r.owner || '', imageUrl: r.imageUrl || '', checked: !!r.checked, checkedAt: r.checkedAt || '', checkedBy: r.checkedBy || '' })));
   // The pieces of the original install the customer marked "to change" in the Sign Visualizer.
   (Array.isArray(s.changePieces) ? s.changePieces : []).slice(0, 20).forEach((p: any, i: number) => {
     const n = Number(p?.post) || 1;
     const to = p?.to?.name ? ` → replace with ${p.to.name}` : '';
-    out.push(base(`change-piece-${i}`, String(p?.name || p?.slotName || 'Sign piece'), { kind: 'change', condition: 'reusable', note: `Change the ${p?.slotName || 'piece'}${n > 1 ? ` on post ${n}` : ''}${to}`, imageUrl: String(p?.image || '') }));
+    oldRows.push(original(base(`change-piece-${i}`, String(p?.name || p?.slotName || 'Sign piece'), { note: `${p?.slotName || 'Piece'}${n > 1 ? ` on post ${n}` : ''}${to}`, imageUrl: String(p?.image || '') })));
   });
   // The lockbox on the install is named by its inventory item so its serial number shows on the line (withPullBarcodes reads it from `lockbox-<inventory id>`).
   const box = s.currentLockbox?.name ? s.currentLockbox : null;
-  if (String(s.lockboxCode || '').trim()) out.push(base(box && mongoose.isValidObjectId(box.id) ? `lockbox-${box.id}` : 'change-lockbox', String(box?.name || 'Lockbox Check'), { kind: 'change', condition: 'reusable', note: `Lockbox check: verify code ${String(s.lockboxCode).trim()} & placement` }));
+  if (String(s.lockboxCode || '').trim()) oldRows.push(original(base(box && mongoose.isValidObjectId(box.id) ? `lockbox-${box.id}` : 'change-lockbox', String(box?.name || 'Lockbox Check'), { note: `Lockbox check: verify code ${String(s.lockboxCode).trim()} & placement` })));
+  const out = [...oldRows, ...newRows];
   if (String(s.notes || '').trim()) out.push(base('change-notes', 'Requested Change', { kind: 'change', condition: 'reusable', note: String(s.notes).trim() }));
   return out.length ? out : [base('change-notes', 'Requested Change', { kind: 'change', condition: 'reusable', note: 'See the order notes' })];
 }
 
 /**
- * "Media Services" is one card: the chosen package and services, each followed by what it includes. The additional (a la carte)
- * services and add-ons the customer picked are a separate "Add-On Services" category. Neither card carries a picture.
+ * Media Services: every chosen package / service is its own card (its picture, then the features it includes). The additional
+ * (a la carte) services and add-ons the customer picked are a separate "Add-On Services" card without a picture.
  */
 async function mediaRows(specs: any): Promise<Row[]> {
   const m = specs?.media || {};
   const lines: any[] = Array.isArray(m.lines) ? m.lines : [];
   const ids = [m.packageId, ...(m.serviceIds || [])].filter((x) => mongoose.isValidObjectId(x));
   const [pkgs, svcs] = await Promise.all([
-    m.packageId && mongoose.isValidObjectId(m.packageId) ? Package.find({ _id: m.packageId }).select('title features').lean() : [],
-    ids.length ? ServiceItem.find({ _id: { $in: ids } }).select('name options.features').lean() : [],
+    m.packageId && mongoose.isValidObjectId(m.packageId) ? Package.find({ _id: m.packageId }).select('title features imageUrl').lean() : [],
+    ids.length ? ServiceItem.find({ _id: { $in: ids } }).select('name options.features imageUrl').lean() : [],
   ]);
   const out: Row[] = [];
-  const main = (id: string, title: string, features: string[]) => {
-    out.push(base(`media-${id}`, title, { kind: 'service', group: 'Media Services' }));
-    features.forEach((f, i) => out.push(base(`media-${id}-${i}`, f, { kind: 'service', group: 'Media Services', note: `Included in ${title}` })));
+  // Each package / service is its own card (named after it, with its picture) holding its features.
+  const main = (id: string, title: string, features: string[], image: string, label: string) => {
+    const g = { group: title, groupImage: image, groupNote: label, kind: 'service' };
+    if (!features.length) out.push(base(`media-${id}`, title, g));
+    features.forEach((f, i) => out.push(base(`media-${id}-${i}`, f, g)));
   };
-  (pkgs as any[]).forEach((p) => main(String(p._id), p.title, (p.features || []).map((f: any) => String(typeof f === 'string' ? f : f?.name || '')).filter(Boolean)));
-  (svcs as any[]).forEach((s) => main(String(s._id), s.name, Array.isArray(s.options?.features) ? s.options.features.map(String).filter(Boolean) : []));
+  (pkgs as any[]).forEach((p) => main(String(p._id), p.title, (p.features || []).map((f: any) => String(typeof f === 'string' ? f : f?.name || '')).filter(Boolean), p.imageUrl || '', 'Media package'));
+  (svcs as any[]).forEach((s) => main(String(s._id), s.name, Array.isArray(s.options?.features) ? s.options.features.map(String).filter(Boolean) : [], s.imageUrl || '', 'Media service'));
   const picked = new Set([m.packageId, ...(m.serviceIds || [])].map(String));
   lines.filter((l) => !picked.has(String(l.id))).forEach((l) => out.push(base(`media-extra-${l.id}`, String(l.name), { kind: 'addon', group: 'Add-On Services', groupNote: 'Selected by Agent' })));
   // A selection that no longer exists in the catalog still gets its saved lines.

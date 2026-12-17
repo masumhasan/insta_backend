@@ -2,8 +2,11 @@ import { Lead, LEAD_TYPES } from './lead.model';
 import { User } from '../auth/user.model';
 import { UserService } from '../user/user.service';
 import { AppError } from '../../utils/apiError';
+import { extractMentions, notifyMentions } from '../notification/mentions';
 
 const FIELDS = ['name', 'email', 'phone', 'company', 'type', 'leadSource', 'contactNote', 'lastContactDate', 'nextContactDate'] as const;
+/** Extra CRM Details a lead can carry (the rest of the agent CRM form). */
+const CRM_KEYS = ['contactType', 'agentValue', 'homeAddress', 'birthday', 'facebookLink', 'instagramLink', 'linkedinLink', 'tiktokLink', 'youtubeLink'] as const;
 const text = (v: unknown) => String(v ?? '').trim();
 
 const shape = (l: any) => ({ ...l, id: String(l._id) });
@@ -40,8 +43,36 @@ export class LeadService {
     const lead = await Lead.findOne({ _id: id, status: 'open' });
     if (!lead) throw new AppError('Lead not found.', 404);
     lead.set(await clean(body, true, id));
+    if (body?.crm && typeof body.crm === 'object') {
+      const crm: Record<string, string> = { ...(lead.crm || {}) };
+      for (const k of CRM_KEYS) if (body.crm[k] !== undefined) crm[k] = text(body.crm[k]).slice(0, 300);
+      lead.set('crm', crm);
+    }
     await lead.save();
     return shape(lead.toObject());
+  }
+
+  /** Adds an internal note (type @ to tag a teammate, who gets a notification linking to the lead). */
+  static async addNote(id: string, body: any, actor?: any) {
+    const lead = await Lead.findOne({ _id: id, status: 'open' });
+    if (!lead) throw new AppError('Lead not found.', 404);
+    const noteText = text(body?.text);
+    if (!noteText) throw new AppError('Note text is required.', 400);
+    const mentioned = await extractMentions(noteText, body?.mentions);
+    const author = actor?.name || 'Staff';
+    const entry = {
+      id: `note-${Date.now()}`,
+      text: noteText,
+      author,
+      initials: author.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase() || 'ST',
+      createdAt: new Date().toISOString(),
+      mentions: mentioned.map((m) => m.id),
+    };
+    lead.notes = [entry, ...(lead.notes || [])];
+    lead.contactNote = noteText;
+    await lead.save();
+    await notifyMentions({ text: noteText, resolved: mentioned, author: { id: actor?._id ? String(actor._id) : undefined, name: author }, context: `${lead.name}'s CRM notes`, link: `/crm/leads/${lead._id}`, referenceId: String(lead._id) });
+    return entry;
   }
 
   static async remove(id: string) {
@@ -65,7 +96,7 @@ export class LeadService {
     );
     await User.updateOne(
       { _id: created.id },
-      { $set: { crm: { contactType: 'Client', leadSource: lead.leadSource, lastContactDate: lead.lastContactDate, nextContactDate: lead.nextContactDate, contactNote: lead.contactNote } } }
+      { $set: { activityNotes: lead.notes || [], crm: { ...(lead.crm || {}), contactType: 'Client', leadSource: lead.leadSource, lastContactDate: lead.lastContactDate, nextContactDate: lead.nextContactDate, contactNote: lead.contactNote, notes: lead.notes || [] } } }
     );
     lead.status = 'converted';
     lead.convertedUserId = String(created.id);

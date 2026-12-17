@@ -15,6 +15,7 @@ import {
   UNIT_STATUSES, assertCodesFree, buildUnits, cleanCustomBarcode, codeLookupFilter, generateItemId, unitNumberOf,
 } from './inventory.codes';
 import { defaultStatusOf, displayStatusOf, stockLevelOf } from './inventory.stock';
+import { reservedByItem } from './inventory.reserve';
 import { SIGN_COMPANY_MARKER, SIGN_COMPANY_NAME, ownerNameLookup } from './inventory.ownerName';
 
 export { UNIT_STATUSES };
@@ -119,11 +120,12 @@ export const ownerScopeFilter = (user: any, ownedOnly: boolean) => {
   return ownedOnly ? own : { $or: [own, rental] };
 };
 
-const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>, ownerOf?: (i: any) => string) => {
+const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>, ownerOf?: (i: any) => string, held?: Map<string, number>) => {
   const ownerName = (ownerOf ?? (await ownerNameLookup([item])))(item);
   const layouts = shapes ?? (item.visualizerLayout ? await postTypeLayouts() : undefined);
   const barcode = resolveBarcode(item, idx);
   const qrCode = await generateQrDataUrl(barcode);
+  const reserved = (held ?? (await reservedByItem())).get(String(item._id)) || 0;
   const status = item.status && String(item.status).trim() !== ''
     ? String(item.status).trim()
     : defaultStatusOf(item.available);
@@ -160,6 +162,9 @@ const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, stri
     available: item.available ?? 0,
     installed: item.installed ?? 0,
     total: item.total ?? (item.available ?? 0) + (item.installed ?? 0),
+    // `available` is the on-hand count the warehouse keeps; open orders hold part of it until they are installed or cancelled.
+    reserved,
+    availableToOrder: Math.max(0, (item.available ?? 0) - reserved),
     location: item.location || 'Warehouse-1',
     status,
     stockLevel: stockLevelOf(item.available),
@@ -233,7 +238,8 @@ export class InventoryService {
     const items = await Inventory.find(filter).sort({ createdAt: -1 }).lean();
     const shapes = await postTypeLayouts();
     const ownerOf = await ownerNameLookup(items);
-    return Promise.all(items.map((item, idx) => formatInventoryItem(item, idx, shapes, ownerOf)));
+    const held = await reservedByItem();
+    return Promise.all(items.map((item, idx) => formatInventoryItem(item, idx, shapes, ownerOf, held)));
   }
 
   /** One item by id or by any code, within the caller's inventory visibility (used by the label print page). */

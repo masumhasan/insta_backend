@@ -9,7 +9,7 @@ import { getStripe, isStripeConfigured } from './stripe.client';
 import { createSetupIntent, getCustomerId, listCards, removeCard, resolveCardOwner, setDefaultCard } from './card.service';
 import { cardsForOrder, chargeOrder, officeCardInfo } from './charge.service';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
-import { billingAccountId, billingOptions, invoiceLaterAllowed, officeCoverage, prepaidHistory, prepaidSource, removePrepaidEntry, topUpPrepaid, updateBillingAccount } from './prepaid.service';
+import { billingAccountId, billingOptions, invoiceLaterAllowed, officeCoverage, prepaidHistory, prepaidSource, removePrepaidEntry, topUpPrepaid, updateBillingAccount, withdrawPrepaid } from './prepaid.service';
 
 const user = (req: Request) => (req as any).user;
 
@@ -109,6 +109,11 @@ export const patchAccount = asyncHandler(async (req: Request, res: Response) => 
 export const postTopUp = asyncHandler(async (req: Request, res: Response) => {
   const data = await topUpPrepaid(String(req.params.userId), req.body?.amount, req.body?.note, user(req));
   return ApiResponse.success(res, 201, 'Prepaid balance updated', data);
+});
+
+export const postWithdraw = asyncHandler(async (req: Request, res: Response) => {
+  const data = await withdrawPrepaid(String(req.params.userId), req.body?.amount, req.body?.reason, user(req));
+  return ApiResponse.success(res, 200, 'Balance refunded', data);
 });
 
 export const deleteTopUp = asyncHandler(async (req: Request, res: Response) => {

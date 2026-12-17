@@ -1,4 +1,4 @@
-import { assertSignCompanyCanEdit } from './order.lock';
+import { assertNotOnPaymentHold, assertSignCompanyCanEdit, paymentPostedNote } from './order.lock';
 import { Order } from './order.model';
 import { Inventory } from '../inventory/inventory.model';
 import { codeLookupFilter } from '../inventory/inventory.codes';
@@ -7,6 +7,7 @@ import { AppError } from '../../utils/apiError';
 import { formatUsDate } from '../../utils/formatUsDate';
 import { isOrderVisibleToUser } from './order.service';
 import { withPullBarcodes } from './order.pullBarcodes';
+import { withChecklists } from './order.checklist';
 import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
 
 const findOrderOrThrow = async (id: string) => {
@@ -46,6 +47,7 @@ export class OrderLifecycleService {
       paymentProcessedAt: new Date().toISOString(),
       paymentProcessedBy: currentUser?.name || 'Staff',
     };
+    paymentPostedNote(order, 'payment processed by staff', currentUser);
     // Releasing a hold is handled by the Order pre-save hook (paymentStatus → Paid).
     if (onHold && !unpaid) order.markModified('paymentStatus');
     await order.save();
@@ -197,6 +199,7 @@ export class OrderLifecycleService {
   private static async applyPullList(id: string, payload: { pullList?: any[]; readyForInstall?: boolean; missingItems?: string[] }, user?: any) {
     const order = await findOrderOrThrow(id);
     if (user && !(await isOrderVisibleToUser(order, user))) throw new AppError('Access forbidden for this order.', 403);
+    assertNotOnPaymentHold(order);
 
     if (Array.isArray(payload.pullList)) {
       const before = new Map((order.pullList || []).map((i: any) => [i.id, i]));
@@ -295,6 +298,7 @@ export class OrderLifecycleService {
   static async scanPullItem(id: string, code: string, user?: any) {
     const order = await findOrderOrThrow(id);
     if (user && !(await isOrderVisibleToUser(order, user))) throw new AppError('Access forbidden for this order.', 403);
+    assertNotOnPaymentHold(order);
     const clean = String(code || '').trim();
     if (!clean) throw new AppError('Scan or type a barcode.', 400);
 
@@ -303,9 +307,16 @@ export class OrderLifecycleService {
     if (!inv) throw new AppError(`No inventory item has the barcode "${clean}".`, 404);
 
     const invIds = [inv.itemId, ...(inv.legacyCodes || [])].filter(Boolean).map((c: string) => String(c).toLowerCase());
+    // Order-form lines are named by their label, so also match the inventory id inside the line id (`post1-<id>`, `rm-sign-<id>-2` ...).
     const same = (i: any) =>
       (i.itemId && invIds.includes(String(i.itemId).toLowerCase())) ||
+      new RegExp(`(?:^|-)${String(inv._id)}(?:-\\d+)?$`, 'i').test(String(i.id || '')) ||
       String(i.product || '').trim().toLowerCase() === String(inv.product || '').trim().toLowerCase();
+    // A checklist that is only derived (removals, directionals) is saved on the first scan so the scan can tick its line.
+    if (!(order.pullList || []).some((r: any) => r.kind)) {
+      const [derived] = await withChecklists([order.toObject() as any]);
+      if (derived.pullList?.length) order.pullList = derived.pullList as any;
+    }
     const list: any[] = order.pullList || [];
     const target = list.find((i) => !i.checked && same(i));
     if (!target) {

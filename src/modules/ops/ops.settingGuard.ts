@@ -8,6 +8,7 @@ const SETTING_WRITERS: Record<string, string[]> = {
   terms_condition_sign_company: ['Admin'], // Terms specific to Sign Companies.
   terms_pricing: ['Admin', 'Sign company'], // Written by the Sign Company, read-only for Agents/Assistants/Offices.
   business_days: ['Admin', 'Sign company'], // Weekdays the business is closed; read by every order form.
+  removal_billing: ['Admin', 'Sign company'], // How removals are billed (by item or flat fee); read by every removal order form.
   company_info: ['Admin'], // Company profile: Admin only, or an Admin acting as the Sign Company (below).
 };
 

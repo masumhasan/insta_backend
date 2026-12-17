@@ -1,5 +1,6 @@
 import { ClientInvoice, IClientInvoiceDocument } from './invoice.model';
 import { Order } from '../order/order.model';
+import { historyEntry } from '../order/order.lock';
 import { NotificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/apiError';
 import { formatUsDate, usDatesInText } from '../../utils/formatUsDate';
@@ -259,6 +260,7 @@ export class ClientInvoiceService {
 
     if (remaining <= 0 && doc.orderId) {
       await Order.updateOne({ orderNumber: doc.orderId }, { $set: { paymentStatus: 'Paid' } }).catch(() => {});
+      await Order.updateOne({ orderNumber: doc.orderId, paymentOverride: { $exists: true } }, { $push: { noteLog: historyEntry(`Payment posted after the override: invoice ${doc.invoiceNo} paid in full (${entry.method}).`, user) } }).catch(() => {});
     }
 
     await NotificationService.safeNotify({

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { ServiceItem } from '../catalog/service.model';
 import { Material } from '../catalog/material.model';
 import { listPrintOptions } from '../catalog/catalog.addons';
@@ -15,15 +16,17 @@ export type CustomDesign = {
   templateId: string;
   templateName: string;
   lines: string[];
-  /** Text style (Designer): font key, Bold and text case. Printer files (PDF/PNG/JPG at 300 DPI) are rendered from these + `templateImage`. */
+  /** Text style (Designer): font, font style (Regular / Bold / Italic / Condensed ...), text colour #rrggbb and size %. Printer files (PDF/PNG/JPG at 300 DPI) are rendered from these + `templateImage`. */
   font: string;
-  bold: boolean;
-  textCase: string;
+  fontStyle: string;
+  fontColor: string;
   fontScale: number;
   /** The template picture the text sits on (Cloudinary). */
   templateImage: string;
   size: string;
   material: string;
+  /** Ticked Printing > Options (several allowed); `optionId` = the first, kept for old readers. */
+  optionIds: string[];
   optionId: string;
   optionName: string;
   notes: string;
@@ -39,8 +42,24 @@ export type PrintCatalog = {
   options: { id: string; name: string; price: number; appliesTo: string[] }[];
 };
 
-const DESIGN_FONTS = ['anton', 'robotoCondensed', 'robotoMedium', 'robotoBold'];
-const TEXT_CASES = ['normal', 'upper', 'title'];
+const FONT_STYLES = ['regular', 'medium', 'bold', 'italic', 'boldItalic'] as const;
+/** Old values `robotoMedium` / `robotoBold` are still accepted (old orders and old browser tabs). */
+const styleSchema = z.object({
+  font: z.enum(['anton', 'roboto', 'robotoCondensed', 'openSans', 'helveticaNeue', 'adobeGaramond', 'robotoMedium', 'robotoBold']).catch('roboto'),
+  fontStyle: z.enum(FONT_STYLES).optional().catch(undefined),
+  bold: z.union([z.boolean(), z.literal('true')]).optional().catch(undefined),
+  fontColor: z.string().trim().regex(/^#[0-9a-f]{6}$/i).transform((c) => c.toLowerCase()).catch('#ffffff'),
+  fontScale: z.coerce.number().min(40).max(160).catch(100),
+});
+
+/** Validated text style of a designed piece or Template print order; unknown / missing values fall back to the old defaults (Roboto Bold, white, 100%). */
+export function designStyleOf(raw: any) {
+  const v = styleSchema.parse({ ...(raw || {}), font: raw?.font || 'roboto' });
+  const legacy = v.font === 'robotoMedium' ? ['roboto', 'medium'] : v.font === 'robotoBold' ? ['roboto', 'bold'] : [v.font, undefined];
+  const font = legacy[0] as string;
+  const asked = v.fontStyle || (legacy[1] as (typeof FONT_STYLES)[number] | undefined) || (v.bold === true || v.bold === 'true' || font === 'robotoCondensed' || !raw?.font ? 'bold' : 'regular');
+  return { font, fontStyle: font === 'anton' ? 'regular' : asked, fontColor: v.fontColor, fontScale: v.fontScale };
+}
 const CLOUDINARY = /^https:\/\/res\.cloudinary\.com\/[^\s]+$/i;
 const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
@@ -77,9 +96,10 @@ export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog
   const image = cloudinaryUrl(v?.image || d.imageUrl, `${label} image`);
   const material = text(d.material, 80);
   if (material && !catalog.materials.some((m) => m.name.toLowerCase() === material.toLowerCase())) throw new AppError(`${label}: unknown material "${material}".`, 400);
-  const optionId = text(d.optionId, 40);
-  const option = optionId ? catalog.options.find((o) => o.id === optionId && o.appliesTo.includes(rider ? 'rider' : 'sign')) : undefined;
-  if (optionId && !option) throw new AppError(`${label}: the selected print option is not available.`, 400);
+  const optionIds = [...new Set([...(Array.isArray(d.optionIds) ? d.optionIds : []), d.optionId].map((x) => text(x, 40)).filter(Boolean))].slice(0, 20);
+  const picked = optionIds.map((id) => catalog.options.find((o) => o.id === id && o.appliesTo.includes(rider ? 'rider' : 'sign')));
+  if (picked.some((o) => !o)) throw new AppError(`${label}: a selected print option is not available.`, 400);
+  const chosen = picked as PrintCatalog['options'];
   const size = text(template?.size || d.size, 40);
 
   const design: CustomDesign = {
@@ -87,15 +107,13 @@ export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog
     templateId: template ? String(template._id) : '',
     templateName: template ? String(template.product || '') : '',
     lines: source === 'designer' ? lines.filter(Boolean) : [],
-    font: DESIGN_FONTS.includes(d.font) ? d.font : 'robotoBold',
-    bold: d.bold === true || d.bold === 'true',
-    textCase: TEXT_CASES.includes(d.textCase) ? d.textCase : 'normal',
-    fontScale: Math.min(160, Math.max(40, Number(d.fontScale) || 100)),
+    ...designStyleOf(d),
     templateImage: source === 'designer' && CLOUDINARY.test(String(template?.imageUrl || '')) ? String(template.imageUrl) : '',
     size,
     material,
-    optionId: option?.id || '',
-    optionName: option?.name || '',
+    optionIds: chosen.map((o) => o.id),
+    optionId: chosen[0]?.id || '',
+    optionName: chosen.map((o) => o.name).join(', '),
     notes: text(d.notes, 500),
     imageUrl: image,
     fileUrl: d.fileUrl ? cloudinaryUrl(d.fileUrl, `${label} file`) : '',
@@ -109,7 +127,7 @@ export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog
     size,
     image,
     owner: 'Custom print',
-    price: customPrintPrice(catalog, { size, material, optionPrice: option?.price, rider }),
+    price: customPrintPrice(catalog, { size, material, optionPrice: chosen.reduce((n, o) => n + o.price, 0), rider }),
     design,
   };
 }

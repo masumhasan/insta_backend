@@ -14,6 +14,7 @@ const idOf = (req: Request) => String(req.params.id);
 router.get('/', asyncHandler(async (_req: Request, res: Response) => ApiResponse.success(res, 200, 'Leads retrieved', await LeadService.list())));
 router.post('/', asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, 201, 'Lead added', await LeadService.create(req.body, actorOf(req)))));
 router.patch('/:id', asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, 200, 'Lead updated', await LeadService.update(idOf(req), req.body))));
+router.post('/:id/notes', asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, 201, 'Note added', await LeadService.addNote(idOf(req), req.body, actorOf(req)))));
 router.delete('/:id', asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, 200, 'Lead deleted', await LeadService.remove(idOf(req)))));
 router.post('/:id/convert', asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, 200, 'Lead converted', await LeadService.convert(idOf(req), actorOf(req)))));
 

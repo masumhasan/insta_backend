@@ -1,4 +1,5 @@
 import { assertSignCompanyCanEdit, requirePaymentOrInvoiceLater } from './order.lock';
+import { assertTechnicianFits } from './order.technician';
 import { Order } from './order.model';
 import { geocodeAddress } from '../geo/geocode.service';
 import { OrderMediaService } from './order.media.service';
@@ -13,11 +14,11 @@ import { legacyPostKeys, priceInstallExtras, resolvePostSetups } from './order.p
 import { assertFieldStatusChange, assertStaffStatusChange, WEATHER_DELAY, scheduledStatusFor, normalizeStatus, isFieldUser, nextStatuses, pendingStatusFor, assertDispatchAllowed, READY_TO_INSTALL } from './order.workflow';
 import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignApproval, notifyDesignRequested } from './order.designApproval';
 import { Coupon } from '../catalog/coupon.model';
-import { canRescheduleFor, computeDaysInField } from './order.dates';
+import { assertDueDate, canRescheduleFor, completedAtOf, computeDaysInField } from './order.dates';
 import { getReschedulePolicy } from './order.reschedulePolicy';
 import { assertBusinessDay } from './order.businessDays';
 import { renewalsForOrder } from './order.renewal';
-import { listOrders, fieldVisibleClause, fieldLastDay } from './order.query';
+import { listOrders, fieldVisibleClause, fieldLastDay, fieldDayStart } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
 import { applyMediaReschedule, prepareMediaOrder } from './order.mediaBooking';
 import { refundOnCancel, recordCancel, syncCancelInvoice } from './order.cancel';
@@ -28,6 +29,8 @@ import { withChecklists } from './order.checklist';
 import { withLatestChange } from './order.installs';
 import { linkedAgentIds } from '../user/user.links';
 import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
+import { assertStockAvailable } from '../inventory/inventory.reserve';
+import { designStyleOf } from './order.customPrint';
 
 /** Money and payment fields: only staff may set or change them after an order exists. */
 const MONEY_FIELDS = ['totalAmount', 'price', 'subtotal', 'discountAmount', 'rushFee', 'taxAmount', 'paymentStatus', 'paymentMethod'];
@@ -219,11 +222,12 @@ const formatOrder = (o: any) => ({
   readyForInstallBy: o.pullReadyBy || '',
   installedAt: o.installedAt ? new Date(o.installedAt).toISOString() : '',
   removedAt: o.removedAt ? new Date(o.removedAt).toISOString() : '',
-  completedAt: o.completedAt ? new Date(o.completedAt).toISOString() : '',
+  completedAt: completedAtOf(o)?.toISOString() || '',
   missingItems: Array.isArray(o.missingItems) ? o.missingItems : [],
   dueDateRequest: o.dueDateRequest || { status: 'none' },
   cancelRequest: o.cancelRequest?.status === 'requested' ? o.cancelRequest : null,
   cancelFee: o.cancelFee || null,
+  paymentOverride: o.paymentOverride ? { ...o.paymentOverride, at: new Date(o.paymentOverride.at).toISOString() } : null,
   specifications: o.specifications || {},
   refunds: Array.isArray(o.refunds) ? o.refunds : [],
   extraCharges: Array.isArray(o.extraCharges) ? o.extraCharges : [],
@@ -378,7 +382,7 @@ export class OrderService {
 
     // Sorting and the startDate/endDate range (on the order, due or completed date) live in order.query.ts.
     const reschedulePolicy = await getReschedulePolicy();
-    const fieldWindow = ['Installer', 'Photographer'].includes(currentUser?.role) ? fieldVisibleClause(fieldLastDay(reschedulePolicy.timezone)) : null;
+    const fieldWindow = ['Installer', 'Photographer'].includes(currentUser?.role) ? fieldVisibleClause(fieldLastDay(reschedulePolicy.timezone), fieldDayStart(reschedulePolicy.timezone)) : null;
     const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, fieldWindow);
 
     const formatted = await withPullBarcodes(await withChecklists(orders.map((o: any) => formatOrder(o))));
@@ -414,6 +418,9 @@ export class OrderService {
 
   static async createOrder(rawPayload: any, currentUser?: any) {
     const payload = await enforceOrderOwner(rawPayload, currentUser);
+    // Admin and Sign company place orders on behalf of a customer, so the agent or office is never optional.
+    if (['Admin', 'Sign company'].includes(currentUser?.role) && !String(payload.agentId || '').trim()) throw new AppError('Choose the agent or office this order is for.', 400);
+    assertDueDate(rawPayload?.dueDate);
     if (!isStaff(currentUser)) await assertBusinessDay(payload.dueDate);
     let orderNumber = payload.orderNumber || payload.id;
     if (!orderNumber || !String(orderNumber).startsWith('#')) {
@@ -455,6 +462,7 @@ export class OrderService {
     // New Sign Install with 1–3 post setups: each post is checked against inventory and priced here (its own
     // install fee + its panel/riders). For customers the subtotal is rebuilt from the setups, lockbox and add-ons.
     const specsIn = payload.specifications && typeof payload.specifications === 'object' ? payload.specifications : {};
+    if (specsIn.templateImage && Array.isArray(specsIn.lines)) Object.assign(specsIn, designStyleOf(specsIn)); // Template print: validate font / style / colour
     if (specsIn.postSetups !== undefined) {
       const { setups, subtotal: postsSubtotal } = await resolvePostSetups(specsIn.postSetups, currentUser);
       payload.specifications = { ...specsIn, postSetups: setups, ...legacyPostKeys(setups) };
@@ -511,6 +519,9 @@ export class OrderService {
     if (designApproval && (String(payload.installerName || '').trim() || /^(assigned|scheduled)/i.test(String(payload.status || '')))) {
       throw new AppError('An order with custom pieces cannot get an installer until its design is approved and it is Ready to Install.', 409);
     }
+
+    // Open orders already hold their stock, so back-to-back orders cannot ask for more than is left (inventory.reserve.ts).
+    await assertStockAvailable({ type: TYPE_ALIASES[payload.type] || payload.type || 'Installation', specifications: payload.specifications });
 
     // Geocode the address up front (best effort, short timeout) so the stop can be pinned on the routing map.
     let geoSpecs: Record<string, any> = {};
@@ -635,6 +646,7 @@ export class OrderService {
     if ((payload.installerName !== undefined && payload.installerName !== order.installerName) || (payload.installerId !== undefined && payload.installerId !== order.installerId)) assertSignCompanyCanEdit(order, currentUser, viaAdmin, 'technician');
     if (payload.dueDate && payload.dueDate !== order.dueDate) assertSignCompanyCanEdit(order, currentUser, viaAdmin, 'due date');
     assertDesignOrderEdit(order, payload);
+    if (payload.installerId || payload.installerEmail) await assertTechnicianFits(order.type, { id: payload.installerId, email: payload.installerEmail });
     const prevStatus = order.status;
     if (payload.status) order.status = payload.status;
     if (payload.installerName !== undefined) order.installerName = payload.installerName;
@@ -725,7 +737,8 @@ export class OrderService {
     }
     // Custom-print orders are dispatched only once the design is approved and production is done (409 otherwise).
     assertDispatchAllowed(order);
-    requirePaymentOrInvoiceLater(order, installer.invoiceLater);
+    await assertTechnicianFits(order.type, { id: installer.id, email: installer.email });
+    requirePaymentOrInvoiceLater(order, installer.invoiceLater, currentUser);
 
     order.installerName = installer.name;
     order.installerEmail = String(installer.email || '').toLowerCase();

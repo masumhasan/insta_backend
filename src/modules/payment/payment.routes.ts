@@ -14,6 +14,7 @@ import {
   postChargeOrder,
   postTopUp,
   deleteTopUp,
+  postWithdraw,
   postSetupIntent,
   runRenewalJob,
 } from './payment.controller';
@@ -47,6 +48,7 @@ router.get('/billing', getBilling);
 router.get('/accounts/:userId', authorizeRoles(...STAFF_ROLES), getAccount);
 router.patch('/accounts/:userId', authorizeRoles(...STAFF_ROLES), patchAccount);
 router.post('/accounts/:userId/top-up', authorizeRoles(...STAFF_ROLES), postTopUp);
+router.post('/accounts/:userId/withdraw', authorizeRoles(...STAFF_ROLES), postWithdraw);
 // Platform Admin only (also while acting inside a Sign Company): remove a balance line that was entered by mistake (the balance is corrected).
 router.delete('/accounts/:userId/entries/:entryId', authorizeAdmin, deleteTopUp);
 

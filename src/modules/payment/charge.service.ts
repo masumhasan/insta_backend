@@ -1,4 +1,5 @@
 import { Order } from '../order/order.model';
+import { paymentPostedNote } from '../order/order.lock';
 import { isOrderVisibleToUser } from '../order/order.service';
 import { ClientInvoice } from '../invoice/invoice.model';
 import { User } from '../auth/user.model';
@@ -211,6 +212,7 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
     fresh.amountSettled = 0;
     // The key is spent: a later charge (an extra added to this paid order) needs its own idempotency key.
     fresh.payment = { ...(fresh.payment || {}), attempts: attempt + 1, intentId: intent.id, paidAt: new Date(), card, lastError: undefined, lockedAt: null, ...(via ? { officeId: via.id, officeName: via.name } : {}) };
+    paymentPostedNote(fresh, 'card charged', currentUser);
     fresh.markModified('payment');
     await fresh.save();
     if (Number(locked.amountSettled) > 0) {

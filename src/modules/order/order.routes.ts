@@ -29,6 +29,7 @@ import { listReplacementFees, decideReplacementFee } from './order.replacementFe
 import { requestCancellation, declineCancellation } from './order.cancelRequest';
 import { addPhotoTag, getPhotoTags, setPhotoCategory } from './order.photoTags';
 import { transferInstalledOrders } from './order.transfer';
+import { checkAddress } from './order.addressCheck';
 import { markProductionComplete, respondDesignApproval, uploadDesignProof } from './order.designApproval.controller';
 
 const router = Router();
@@ -39,6 +40,7 @@ router.get('/', getOrders);
 router.get('/route-plan', getRoutePlan);
 router.get('/pricing', getPricing);
 router.get('/coupon-preview', previewCoupon);
+router.get('/address-check', authorizeRoles(...STAFF_ROLES), checkAddress);
 // Photo tags are shared by every portal; the field roles that upload photos can add new ones.
 const photoRoles = authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Office Manager');
 router.get('/photo-tags', getPhotoTags);

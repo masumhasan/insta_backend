@@ -75,6 +75,9 @@ export class UserService {
     ]);
 
     const stats = await customerStats(users.filter((u: any) => u.role === 'Agent').map((u: any) => String(u._id)));
+    // The office shown is always the linked office account's name (what "Office & Who Pays" shows), not older typed text.
+    const officeIds = [...new Set(users.map((u: any) => String(u.officeId || '')).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)))];
+    const officeNames = new Map((officeIds.length ? await User.find({ _id: { $in: officeIds } }).select('name').lean() : []).map((o: any) => [String(o._id), String(o.name || '')]));
     const formattedUsers = users.map((u: any) => ({
       totalOrders: statsOf(stats, String(u._id)).totalOrders,
       id: u._id.toString(),
@@ -90,7 +93,7 @@ export class UserService {
       publicId: u.publicId || '',
       image: u.imageUrl || u.image || '',
       company: u.company || 'Instapost',
-      office: u.office || '',
+      office: officeNames.get(String(u.officeId || '')) || u.office || '',
       officeId: u.officeId || '',
       payer: u.payer || '',
       officePays: !!u.officePays,
