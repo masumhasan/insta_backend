@@ -37,7 +37,8 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/', getOrders);
-router.get('/route-plan', getRoutePlan);
+// Staff plan every installer's day; installers/photographers get only their own stops (scoped in the service). Everyone else has no routing.
+router.get('/route-plan', authorizeRoles(...STAFF_ROLES, 'Installer', 'Photographer'), getRoutePlan);
 router.get('/pricing', getPricing);
 router.get('/coupon-preview', previewCoupon);
 router.get('/address-check', authorizeRoles(...STAFF_ROLES), checkAddress);

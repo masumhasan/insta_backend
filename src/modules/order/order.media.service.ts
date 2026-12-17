@@ -79,6 +79,7 @@ export class OrderMediaService {
   static async getRoutePlan(query: { installer?: string; mode?: string; warehouseId?: string }, currentUser?: any) {
     const mode = query.mode || 'optimize';
     const installer = (query.installer || 'all').trim();
+    const isField = currentUser?.role === 'Installer' || currentUser?.role === 'Photographer';
 
     const [installers, warehouses] = await Promise.all([
       User.find({ role: /installer|photographer/i, status: { $ne: 'inactive' } })
@@ -89,7 +90,7 @@ export class OrderMediaService {
     ]);
 
     const orderFilter: any = { status: { $nin: ['Completed', 'Cancelled'] } };
-    if (currentUser?.role === 'Installer' || currentUser?.role === 'Photographer') {
+    if (isField) {
       orderFilter.$or = [
         { installerEmail: currentUser.email?.toLowerCase() },
         { installerId: currentUser._id?.toString() },
@@ -102,7 +103,7 @@ export class OrderMediaService {
     }
 
     let orders = await Order.find(orderFilter).sort({ createdAt: 1 }).lean();
-    if (currentUser?.role === 'Installer' || currentUser?.role === 'Photographer') {
+    if (isField) {
       const { timezone } = await getReschedulePolicy();
       const lastDay = fieldLastDay(timezone);
       const dayStart = fieldDayStart(timezone);
@@ -169,11 +170,13 @@ export class OrderMediaService {
     const optimized = await attachRoadGeometry(basePlan);
 
     return {
-      installers: installers.map((i: any) => ({
-        id: i._id.toString(),
-        name: i.name,
-        email: i.email,
-      })),
+      installers: installers
+        .filter((i: any) => !isField || i._id.toString() === currentUser._id?.toString())
+        .map((i: any) => ({
+          id: i._id.toString(),
+          name: i.name,
+          email: i.email,
+        })),
       warehouses: warehouses.map((w: any) => ({
         id: w._id.toString(),
         name: w.name,

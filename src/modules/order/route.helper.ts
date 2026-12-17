@@ -1,3 +1,5 @@
+import { googleEnabled, googleRoute, RoadRoute } from '../geo/google.service';
+
 export interface RouteWaypoint {
   id: string;
   _id?: string;
@@ -219,15 +221,28 @@ export function optimizeRouteWaypoints(params: {
   };
 }
 
-interface CachedRoadResult {
-  expires: number;
-  routePath: [number, number][];
-  legsKm: number[];
-  totalDistanceKm: number;
-  driveMinutes: number;
-}
+type CachedRoadResult = RoadRoute & { expires: number };
 
 const roadCache = new Map<string, CachedRoadResult>();
+
+async function osrmRoute(coordKey: string): Promise<RoadRoute | null> {
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${coordKey}?overview=full&geometries=geojson&steps=false`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    const best = data?.routes?.[0];
+    if (data?.code !== 'Ok' || !best?.geometry?.coordinates?.length) return null;
+    return {
+      routePath: best.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng]),
+      legsKm: (best.legs || []).map((l: any) => Number(((l.distance || 0) / 1000).toFixed(1))),
+      totalDistanceKm: Number(((best.distance || 0) / 1000).toFixed(1)),
+      driveMinutes: Math.round((best.duration || 0) / 60),
+    };
+  } catch {
+    return null; // fall back to straight lines cleanly
+  }
+}
 
 export async function attachRoadGeometry(plan: ReturnType<typeof optimizeRouteWaypoints>) {
   const { waypoints } = plan;
@@ -237,25 +252,12 @@ export async function attachRoadGeometry(plan: ReturnType<typeof optimizeRouteWa
   const now = Date.now();
   let road = roadCache.get(coordKey);
   if (!road || road.expires < now) {
-    try {
-      const url = `https://router.project-osrm.org/route/v1/driving/${coordKey}?overview=full&geometries=geojson&steps=false`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
-      if (res.ok) {
-        const data: any = await res.json();
-        const best = data?.routes?.[0];
-        if (data?.code === 'Ok' && best?.geometry?.coordinates?.length) {
-          road = {
-            expires: now + 5 * 60 * 1000,
-            routePath: best.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng]),
-            legsKm: (best.legs || []).map((l: any) => Number(((l.distance || 0) / 1000).toFixed(1))),
-            totalDistanceKm: Number(((best.distance || 0) / 1000).toFixed(1)),
-            driveMinutes: Math.round((best.duration || 0) / 60),
-          };
-          roadCache.set(coordKey, road);
-        }
-      }
-    } catch {
-      // Fall back to direct coordinates cleanly if OSRM is unavailable
+    road = undefined;
+    // Google Routes first (traffic-aware road network); OSRM when Google is off, errors, or the plan has more than 25 stops.
+    const found = (googleEnabled() ? await googleRoute(waypoints).catch(() => null) : null) ?? (await osrmRoute(coordKey));
+    if (found) {
+      road = { ...found, expires: now + 5 * 60 * 1000 };
+      roadCache.set(coordKey, road);
     }
   }
 

@@ -239,6 +239,13 @@ const formatOrder = (o: any) => ({
 const resolveLinkedAgentNames = async (ids: string[]): Promise<string[]> =>
   ids.length ? ((await User.find({ _id: { $in: ids } }).select('name').lean()) as any[]).map((u) => u.name).filter(Boolean) : [];
 
+// Profile pictures of the agents on a page of orders, one query. Orders without a valid agentId keep the placeholder.
+const agentImageMap = async (orders: any[]) => {
+  const ids = [...new Set(orders.map((o) => String(o.agentId || '')).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)))];
+  const users: any[] = ids.length ? await User.find({ _id: { $in: ids } }).select('imageUrl').lean() : [];
+  return new Map(users.map((u) => [String(u._id), u.imageUrl || '']));
+};
+
 export const buildScopeClause = async (currentUser?: any) => {
   if (!currentUser?.role) return null;
   if (['Installer', 'Photographer'].includes(currentUser.role)) {
@@ -386,7 +393,8 @@ export class OrderService {
     const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, fieldWindow);
 
     const formatted = await withPullBarcodes(await withChecklists(orders.map((o: any) => formatOrder(o))));
-    const rows = orders.map((o: any, i: number) => ({ ...formatted[i], nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) }));
+    const agentImages = await agentImageMap(orders);
+    const rows = orders.map((o: any, i: number) => ({ ...formatted[i], agentImage: agentImages.get(String(o.agentId)) || '', nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) }));
     return {
       orders: query.latestChange === '1' ? await withLatestChange(rows) : rows,
       meta: {

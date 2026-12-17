@@ -1,3 +1,5 @@
+import { googleEnabled, googleGeocode } from './google.service';
+
 export type GeocodeResult = {
   lat: number;
   lng: number;
@@ -59,9 +61,9 @@ export function looserQueries(address: string): string[] {
 }
 
 /**
- * Looks an address up and returns the best match with its precision, or null when Photon found nothing.
- * Throws when Photon itself fails (timeout, rate limit): failures are never cached, real misses are cached for a day.
- * Swap the provider here (e.g. Google) without touching callers.
+ * Looks an address up and returns the best match with its precision, or null when nothing was found.
+ * Google first (when GOOGLE_MAPS_API_KEY is set); Photon when Google errors or has no match.
+ * Throws only when the last provider fails (timeout, rate limit): failures are never cached, real misses are cached for a day.
  */
 export async function geocodeAddress(rawAddress: string): Promise<GeocodeResult | null> {
   const address = normalise(String(rawAddress || ''));
@@ -71,7 +73,8 @@ export async function geocodeAddress(rawAddress: string): Promise<GeocodeResult 
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
 
-  let value = pickBest(await photonSearch(address, 5), address);
+  let value = googleEnabled() ? await googleGeocode(address).catch(() => null) : null;
+  if (!value) value = pickBest(await photonSearch(address, 5), address);
   if (!value) {
     // OpenStreetMap often lacks the exact house number or street. Fall back to the ZIP, then to the city/state, and pin
     // the area (flagged precision "area") instead of leaving the address unmapped.

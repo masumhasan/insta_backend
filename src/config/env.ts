@@ -34,6 +34,8 @@ export const config = {
     secretKey: (process.env.STRIPE_SECRET_KEY || '').trim(),
     publishableKey: (process.env.STRIPE_PUBLISHABLE_KEY || '').trim(),
   },
+  /** Optional. Server-side Google Maps key (Geocoding, Places New, Routes). Without it geocoding falls back to Photon and routes to OSRM. */
+  googleMapsKey: (process.env.GOOGLE_MAPS_API_KEY || '').trim(),
   /** Optional. Shared secret for the daily renewal job (Vercel cron sends it as "Authorization: Bearer <CRON_SECRET>"). */
   cronSecret: (process.env.CRON_SECRET || '').trim(),
   admin: {
