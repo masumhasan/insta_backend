@@ -34,6 +34,7 @@ export function customPrintPrice(
   const n = normalizeSize(pick.size);
   const sameKind = (z: PricedName) => /rider/i.test(String(z.category || '')) === pick.rider;
   const size = n ? catalog.sizes.find((z) => sameKind(z) && normalizeSize(z.name) === n) || catalog.sizes.find((z) => normalizeSize(z.name) === n) : undefined;
-  const mat = catalog.materials.find((m) => m.name.trim().toLowerCase() === String(pick.material || '').trim().toLowerCase());
+  const sameName = (m: PricedName) => m.name.trim().toLowerCase() === String(pick.material || '').trim().toLowerCase();
+  const mat = catalog.materials.find((m) => sameName(m) && sameKind(m)) || catalog.materials.find(sameName); // the same name can exist for Main Panel and Rider Panel at different prices
   return round2(moneyOf(size?.price) + moneyOf(mat?.price) + moneyOf(pick.optionPrice));
 }

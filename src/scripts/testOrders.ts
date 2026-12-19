@@ -103,6 +103,7 @@ async function runOrdersTests() {
       owner: 'Instapost Logistics',
       available: 50,
       installed: 20,
+      imageUrl: 'https://res.cloudinary.com/guardtest/image/upload/guardtest.png',
     });
     console.assert(invRes.status === 201, 'Should create inventory with 201');
     const invId = invRes.data.data.id;

@@ -11,6 +11,7 @@ import { OrderService } from '../modules/order/order.service';
 import { Inventory } from '../modules/inventory/inventory.model';
 import { InventoryService } from '../modules/inventory/inventory.service';
 import { stockLinesOf } from '../modules/inventory/inventory.reserve';
+import { isSerialised, stockLevelOf } from '../modules/inventory/inventory.stock';
 import { ClientInvoice } from '../modules/invoice/invoice.model';
 import { Notification } from '../modules/notification/notification.model';
 
@@ -28,6 +29,7 @@ const ADDRESS = 'guardtest reserve 1 Test St';
   const mixed = stockLinesOf({ type: 'Installation', specifications: { postSetups: [{ postId: onHand, slots: { main: { id: onHand }, top1: { id: 'custom', custom: true } } }], lockbox: { id: onHand } } });
   check(mixed.get(onHand) === 3 && mixed.size === 1, 'An install counts post, panel and lockbox once each and skips custom pieces');
 
+  check(stockLevelOf(1, isSerialised({ itemType: 'Lockbox' })) === 'In Stock' && stockLevelOf(0, true) === 'Out of Stock' && stockLevelOf(1) === 'Critically Low', 'Lockboxes are only In Stock / Out of Stock; other items keep the low-stock levels');
   await connectDatabase();
   const admin: any = await User.findOne({ role: 'Admin', status: 'active' });
   const agent: any = await User.findOne({ role: 'Agent', status: 'active' });
@@ -56,7 +58,7 @@ const ADDRESS = 'guardtest reserve 1 Test St';
     check((await refused(6)) === 409, 'The next order for 6 is refused');
     const b = await place(5);
     r = await row();
-    check(r.reserved === 10 && r.availableToOrder === 0, 'A second order for the last 5 is accepted and nothing is left');
+    check(r.reserved === 10 && r.availableToOrder === 0 && r.stockLevel === 'Out of Stock' && r.displayStatus === 'Out of Stock', 'A second order for the last 5 is accepted and nothing is left (and the item reads Out of Stock, not In Stock)');
     check((await refused(1)) === 409, 'Any further order is refused');
 
     await OrderService.updateOrder(a.id, { status: 'Cancelled' }, admin);

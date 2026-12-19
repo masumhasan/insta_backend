@@ -29,14 +29,16 @@ export async function inventoryDetailsFor(records: any[]) {
   const byName = new Map<string, any>();
   docs.forEach((d) => { const k = String(d.product).trim().toLowerCase(); if (!byName.has(k)) byName.set(k, d); });
   return (r: any) => {
-    const d = (OID.test(String(r.inventoryId || '')) && byId.get(String(r.inventoryId))) || byName.get(String(r.itemName || '').trim().toLowerCase());
+    // A New Item waiting in the queue is not in inventory yet: never show the barcode / type of a look-alike item (by link or name).
+    const waiting = r.queueType === 'new_item' && r.status === 'Pending Review';
+    const d = waiting ? undefined : (OID.test(String(r.inventoryId || '')) && byId.get(String(r.inventoryId))) || byName.get(String(r.itemName || '').trim().toLowerCase());
     return {
       category: d?.itemType || r.itemType || '',
       owner: d?.owner || r.owner || r.agent || '',
       barcode: d?.customBarcode || d?.barcode || d?.itemId || r.barcode || '',
       serialNo: d?.serialNo || r.serialNo || '',
       warehouse: d?.location || r.warehouse || '',
-      inventoryId: r.inventoryId || '', // only a stored link: the name match above is for display, never for stock
+      inventoryId: waiting ? '' : r.inventoryId || '', // only a stored link: the name match above is for display, never for stock
     };
   };
 }

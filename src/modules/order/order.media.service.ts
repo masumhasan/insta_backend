@@ -10,6 +10,7 @@ import { CloudinaryService } from '../../utils/cloudinary.service';
 import { fieldPhotos, normalizePhotos } from './order.photos';
 import { fieldLastDay, fieldDayStart, inFieldWindow } from './order.query';
 import { getReschedulePolicy } from './order.reschedulePolicy';
+import { withChecklists } from './order.checklist';
 
 export { normalizePhotos };
 
@@ -108,6 +109,9 @@ export class OrderMediaService {
       const lastDay = fieldLastDay(timezone);
       const dayStart = fieldDayStart(timezone);
       orders = orders.filter((o: any) => inFieldWindow(o, lastDay, dayStart));
+      // The day starts with the pull list: every order still to do has to be Ready for Transit before the route opens.
+      const open = (await withChecklists(orders as any[])).filter((o: any) => o.pullList?.length && !o.pullReadyAt && !['Installed', 'Removed', 'On Hold', 'Delayed by Weather'].includes(o.status));
+      if (open.length) throw new AppError(`Finish the pull list and mark it Ready for Transit before viewing your route (${open.map((o: any) => o.orderNumber).join(', ')}).`, 409);
     }
     const orderedWarehouses = query.warehouseId
       ? [

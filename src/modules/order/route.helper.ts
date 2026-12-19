@@ -63,6 +63,9 @@ export function resolveCoordinates(
   };
 }
 
+/** Distances are stored in km; the text shown to users is in miles. */
+const miText = (km: number) => `${(km * 0.621371).toFixed(1)} mi`;
+
 export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const R = 6371;
   const dLat = ((b.lat - a.lat) * Math.PI) / 180;
@@ -183,7 +186,7 @@ export function optimizeRouteWaypoints(params: {
       approximate: stop.approximate,
       geoPrecision: stop.geoPrecision,
       legDistanceKm: leg,
-      details: `Stop ${idx + 1} (${stop.orderNumber}) • ${leg} km`,
+      details: `Stop ${idx + 1} (${stop.orderNumber}) • ${miText(leg)}`,
     });
     prevCoord = stop;
   });
@@ -201,7 +204,7 @@ export function optimizeRouteWaypoints(params: {
       approximate: !!endCoord.approximate,
       geoPrecision: endCoord.geoPrecision || (endCoord.approximate ? 'estimated' : ''),
       legDistanceKm: returnLeg,
-      details: `Return Point • ${returnLeg} km`,
+      details: `Return Point • ${miText(returnLeg)}`,
     });
   }
 
@@ -271,13 +274,13 @@ export async function attachRoadGeometry(plan: ReturnType<typeof optimizeRouteWa
       return {
         ...w,
         legDistanceKm: legKm,
-        details: `Stop ${stopNum} (${w.orderNumber}) • ${legKm} km`,
+        details: `Stop ${stopNum} (${w.orderNumber}) • ${miText(legKm)}`,
       };
     }
     return {
       ...w,
       legDistanceKm: legKm,
-      details: idx === 0 ? 'Departure Point' : `Return Point • ${legKm} km`,
+      details: idx === 0 ? 'Departure Point' : `Return Point • ${miText(legKm)}`,
     };
   });
 

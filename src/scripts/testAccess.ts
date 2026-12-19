@@ -177,7 +177,12 @@ async function main() {
     { who: 'Admin', method: 'POST', path: '/catalog/items', body: { type: 'option', name: 'guardtest', price: 0, options: { appliesTo: ['guardtest'] } }, expect: 400, note: 'unknown applies-to' },
     { who: 'Admin', method: 'POST', path: '/catalog/items', body: { type: 'service', name: 'guardtest', price: 0, options: { orderType: 'guardtest' } }, expect: 400, note: 'unknown add-on order type' },
     { who: 'Admin', method: 'POST', path: '/catalog/items', body: { type: 'settings_service', name: 'guardtest', price: 0, options: { features: 'not a list' } }, expect: 400, note: 'features must be a list' },
-    { who: 'Admin', method: 'POST', path: '/inventory', body: { product: 'guardtest', itemType: 'Rider', available: 1, mountType: 'Sideways' }, expect: 400, note: 'unknown rider mount type' },
+    { who: 'Admin', method: 'POST', path: '/inventory', body: { product: 'guardtest', itemType: 'Rider', available: 1, mountType: 'Sideways', imageUrl: 'https://res.cloudinary.com/guardtest/image/upload/guardtest.png' }, expect: 400, note: 'unknown rider mount type' },
+    { who: 'Admin', method: 'POST', path: '/inventory', body: { product: 'guardtest', itemType: 'Rider', available: 1 }, expect: 400, note: 'a new item needs a photo' },
+    { who: 'Warehouse manager', method: 'DELETE', path: `/inventory/${NOBODY}/units`, body: { barcodes: ['x'] }, expect: 403, note: 'only staff delete unit barcodes' },
+    { who: 'Admin', method: 'DELETE', path: `/inventory/${NOBODY}/units`, body: { barcodes: [] }, expect: 400, note: 'no barcodes selected' },
+    { who: 'Agent', method: 'GET', path: `/inventory/${NOBODY}/units/x/history`, expect: 403, note: 'unit history is staff / warehouse only' },
+    { who: 'Admin', method: 'GET', path: `/inventory/${NOBODY}/units/x/history`, expect: 404 },
     // ---- media order form: offerings and live availability for any signed-in user
     { who: 'nobody', method: 'GET', path: '/catalog/media-offerings', expect: 401 },
     { who: 'nobody', method: 'GET', path: '/ops/media-availability?date=2099-03-02&durationMinutes=60', expect: 401 },

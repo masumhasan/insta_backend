@@ -27,3 +27,35 @@ export async function assertBusinessDay(dueDate: unknown): Promise<void> {
     throw new AppError(`We are closed on ${day.charAt(0).toUpperCase()}${day.slice(1)}s. Please choose a different date.`, 400);
   }
 }
+
+/**
+ * Print lead time set by the sign company (Settings > Schedules, setting `print_lead_time`: `{ days: N }`): printed pieces
+ * (Sign Printing orders, a designed / uploaded Rider or Main Panel on an install) are ready after N open Business Days,
+ * so a customer cannot pick a due date inside that window. Never saved or 0 = no lead time.
+ */
+/** The date (YYYY-MM-DD) `need` open days after `from`, skipping the closed weekdays. */
+export function addBusinessDays(from: Date, need: number, closed: string[]): string {
+  const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()));
+  for (let counted = 0, guard = 0; counted < need && guard < 800; guard++) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (!closed.includes(WEEKDAYS[d.getUTCDay()])) counted++;
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+export async function earliestPrintDate(from = new Date()): Promise<string | null> {
+  const doc: any = await AppSetting.findOne({ key: 'print_lead_time' }).lean();
+  const need = Math.floor(Number(doc?.value?.days));
+  return need > 0 ? addBusinessDays(from, need, await closedWeekdays()) : null;
+}
+
+/** Rejects an ISO due date inside the print lead time. Rush / ASAP / Standard are not dates and pass. */
+export async function assertPrintLeadTime(dueDate: unknown): Promise<void> {
+  if (!weekdayOf(dueDate)) return;
+  // shortcut: counts from yesterday's UTC date so a US browser's local "today" can never be rejected; upgrade to the company time zone if one day of slack matters.
+  const earliest = await earliestPrintDate(new Date(Date.now() - 24 * 60 * 60 * 1000));
+  if (earliest && String(dueDate) < earliest) {
+    const [y, m, d] = earliest.split('-');
+    throw new AppError(`Printed signs need extra production time. The soonest due date is ${m}/${d}/${y}.`, 400);
+  }
+}

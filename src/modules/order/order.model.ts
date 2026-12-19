@@ -91,6 +91,10 @@ export interface IOrderDocument extends Document {
     barcode?: string;
     checkedAt?: string;
     checkedBy?: string;
+    /** Pull-list verification (before transit). `checked` is the on-site checklist tick; the two are separate. Older rows have no `pulled` and count as pulled when checked. */
+    pulled?: boolean;
+    pulledAt?: string;
+    pulledBy?: string;
     quantity: number;
     owner: string;
     location: string;
@@ -216,6 +220,9 @@ const orderSchema = new Schema<IOrderDocument>(
         barcode: { type: String, default: '' },
         checkedAt: { type: String, default: '' },
         checkedBy: { type: String, default: '' },
+        pulled: { type: Boolean },
+        pulledAt: { type: String, default: '' },
+        pulledBy: { type: String, default: '' },
         quantity: { type: Number, default: 1 },
         owner: { type: String },
         location: { type: String },

@@ -16,7 +16,7 @@ import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignA
 import { Coupon } from '../catalog/coupon.model';
 import { assertDueDate, canRescheduleFor, completedAtOf, computeDaysInField } from './order.dates';
 import { getReschedulePolicy } from './order.reschedulePolicy';
-import { assertBusinessDay } from './order.businessDays';
+import { assertBusinessDay, assertPrintLeadTime } from './order.businessDays';
 import { renewalsForOrder } from './order.renewal';
 import { listOrders, fieldVisibleClause, fieldLastDay, fieldDayStart } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
@@ -488,6 +488,8 @@ export class OrderService {
       payload.specifications = { ...(payload.specifications || specsIn), services: other.services };
       if (!staffOrder) payload.subtotal = other.subtotal;
     }
+    // Printed pieces take the sign company's print lead time: no due date inside it (customers only).
+    if (!staffOrder && ((TYPE_ALIASES[payload.type] || payload.type) === 'Sign Printing' || hasCustomItems(payload.specifications))) await assertPrintLeadTime(payload.dueDate);
     // Customer orders are priced on the server (fees, tax and coupon come from settings and the coupon table).
     // Staff may enter a custom total, but it must still be present and valid.
     const priced = staffOrder ? null : await priceCustomerOrder(payload, paymentMethod, TYPE_ALIASES[payload.type] || payload.type || 'Installation', { user: currentUser, specs: payload.specifications });

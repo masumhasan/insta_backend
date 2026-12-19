@@ -14,8 +14,9 @@ import { buildInventoryLabelPdf, buildInventoryQrSvg, generateQrDataUrl, generat
 import {
   UNIT_STATUSES, assertCodesFree, buildUnits, cleanCustomBarcode, codeLookupFilter, generateItemId, unitNumberOf,
 } from './inventory.codes';
-import { defaultStatusOf, displayStatusOf, stockLevelOf } from './inventory.stock';
+import { defaultStatusOf, displayStatusOf, isSerialised, stockLevelOf } from './inventory.stock';
 import { reservedByItem } from './inventory.reserve';
+import { buildUnitHistory } from './inventory.unitHistory';
 import { SIGN_COMPANY_MARKER, SIGN_COMPANY_NAME, ownerNameLookup } from './inventory.ownerName';
 
 export { UNIT_STATUSES };
@@ -120,15 +121,18 @@ export const ownerScopeFilter = (user: any, ownedOnly: boolean) => {
   return ownedOnly ? own : { $or: [own, rental] };
 };
 
-const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>, ownerOf?: (i: any) => string, held?: Map<string, number>) => {
-  const ownerName = (ownerOf ?? (await ownerNameLookup([item])))(item);
+const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>, ownerOf?: Awaited<ReturnType<typeof ownerNameLookup>>, held?: Map<string, number>) => {
+  const owners = ownerOf ?? (await ownerNameLookup([item]));
+  const ownerName = owners(item);
   const layouts = shapes ?? (item.visualizerLayout ? await postTypeLayouts() : undefined);
   const barcode = resolveBarcode(item, idx);
   const qrCode = await generateQrDataUrl(barcode);
   const reserved = (held ?? (await reservedByItem())).get(String(item._id)) || 0;
-  const status = item.status && String(item.status).trim() !== ''
-    ? String(item.status).trim()
-    : defaultStatusOf(item.available);
+  // Stock labels follow what can still be ordered (on hand minus open orders), so a card never says "1 in stock" while the order form says "out of stock".
+  const onHand = item.available ?? 0;
+  const free = Math.max(0, onHand - reserved);
+  const serial = isSerialised(item);
+  const status = displayStatusOf(item.status, free, serial);
 
   const base: any = {
     id: idx + 1,
@@ -144,6 +148,7 @@ const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, stri
     ownerType: item.ownerType || 'Sign company',
     ownerId: item.ownerId || (item.assignedAgentId ? String(item.assignedAgentId) : ''),
     ownerName,
+    ownerImage: owners.imageOf(item),
     postType: postTypesOf(item)[0] || '',
     compatiblePostTypes: postTypesOf(item),
     ply: item.ply || '',
@@ -164,11 +169,11 @@ const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, stri
     total: item.total ?? (item.available ?? 0) + (item.installed ?? 0),
     // `available` is the on-hand count the warehouse keeps; open orders hold part of it until they are installed or cancelled.
     reserved,
-    availableToOrder: Math.max(0, (item.available ?? 0) - reserved),
+    availableToOrder: free,
     location: item.location || 'Warehouse-1',
     status,
-    stockLevel: stockLevelOf(item.available),
-    displayStatus: displayStatusOf(item.status, item.available),
+    stockLevel: stockLevelOf(free, serial),
+    displayStatus: status,
     imageUrl: item.imageUrl || item.image || '',
     publicId: item.publicId || '',
     image: item.imageUrl || item.image || '',
@@ -259,7 +264,7 @@ export class InventoryService {
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields(payload);
     const customBarcode = cleanCustomBarcode(payload.customBarcode);
     if (customBarcode) await assertCodesFree([customBarcode]);
-    const status = payload.status || defaultStatusOf(available);
+    const status = payload.status || defaultStatusOf(available, isSerialised({ itemType: payload.itemType, serialNo: payload.serialNo }));
     const itemType = canonicalItemType(payload.itemType || 'Sign Post');
     const postFields: any = {};
     await applyPostFields(postFields, payload, itemType, true);
@@ -442,6 +447,50 @@ export class InventoryService {
       item.available = (item.available || 0) + n;
       item.total = item.available + (item.installed || 0);
     }
+    await item.save();
+    return formatInventoryItem(item.toObject(), 0);
+  }
+
+  /** The life of one unit barcode: condition changes plus the orders it was scanned onto (installed / removed). */
+  static async getUnitHistory(id: string, unitBarcode: string) {
+    const item = await findInventoryByIdOrCode(id);
+    if (!item) throw new AppError('Inventory item not found.', 404);
+    const want = String(unitBarcode || '').trim().toLowerCase();
+    const unit: any = (item.units || []).find((u: any) => [u.barcode, u.unitId, u.customBarcode, ...(u.legacyCodes || [])].some((c) => c && String(c).toLowerCase() === want));
+    if (!unit) throw new AppError('Unit not found on this item.', 404);
+    return { barcode: unit.barcode || unit.unitId, unitId: unit.unitId, status: unit.status, notes: unit.notes || '', events: await buildUnitHistory(item, unit) };
+  }
+
+  /**
+   * Remove unit barcodes made by mistake (matched by any code). A unit that is out in the field (Installed) cannot be removed.
+   * `removeStock` also takes the removed Available units back out of the on-hand count (when "Also add to stock" was ticked by mistake).
+   */
+  static async deleteUnits(id: string, barcodes: unknown, removeStock = false) {
+    const wanted = (Array.isArray(barcodes) ? barcodes : []).map((b) => String(b || '').trim().toLowerCase()).filter(Boolean);
+    if (!wanted.length) throw new AppError('Select the barcodes to delete.', 400);
+    const item = await findInventoryDoc(id);
+    if (!item) throw new AppError('Inventory item not found.', 404);
+    const hit = (u: any) => [u.barcode, u.unitId, u.customBarcode, ...(u.legacyCodes || [])].some((c) => c && wanted.includes(String(c).toLowerCase()));
+    const gone: any[] = (item.units || []).filter(hit);
+    if (!gone.length) throw new AppError('Those barcodes were not found on this item.', 404);
+    if (gone.some((u) => u.status === 'Installed')) throw new AppError('A unit that is installed in the field cannot be deleted.', 409);
+    item.units = (item.units || []).filter((u) => !hit(u)) as any;
+    const freed = removeStock ? gone.filter((u) => u.status === 'Available').length : 0;
+    if (freed) {
+      item.available = Math.max(0, (item.available || 0) - freed);
+      item.total = item.available + (item.installed || 0);
+    }
+    item.history = [
+      {
+        id: `hist-${Date.now()}`,
+        date: new Date().toISOString().split('T')[0],
+        status: 'Updated',
+        address: item.location || 'Warehouse-1',
+        agent: item.owner,
+        notes: `Deleted ${gone.length} unit barcode${gone.length > 1 ? 's' : ''} (${gone.map((u) => u.barcode || u.unitId).join(', ')})${freed ? `, stock -${freed}` : ''}`,
+      },
+      ...(item.history || []),
+    ];
     await item.save();
     return formatInventoryItem(item.toObject(), 0);
   }

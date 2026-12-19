@@ -38,7 +38,7 @@ export type CustomDesign = {
 
 export type PrintCatalog = {
   sizes: { name: string; price: number; category: string }[];
-  materials: { name: string; price: number }[];
+  materials: { name: string; price: number; category: string }[];
   options: { id: string; name: string; price: number; appliesTo: string[] }[];
 };
 
@@ -73,7 +73,7 @@ export async function loadPrintCatalog(): Promise<PrintCatalog> {
   ]);
   return {
     sizes: sizes.map((s: any) => ({ name: String(s.name || ''), price: Number(s.price) || 0, category: String(s.category || '') })),
-    materials: materials.map((m: any) => ({ name: String(m.name || ''), price: Number(m.price) || 0 })),
+    materials: materials.map((m: any) => ({ name: String(m.name || ''), price: Number(m.price) || 0, category: String(m.category || '') })),
     options,
   };
 }
@@ -95,7 +95,9 @@ export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog
   if (source === 'designer' && d.templateId && !template) throw new AppError(`${label}: the design template is not available.`, 400);
   const image = cloudinaryUrl(v?.image || d.imageUrl, `${label} image`);
   const material = text(d.material, 80);
-  if (material && !catalog.materials.some((m) => m.name.toLowerCase() === material.toLowerCase())) throw new AppError(`${label}: unknown material "${material}".`, 400);
+  // Materials follow the piece: Rider Panel for riders, Main Panel for panels, plus the generic Printing ones (Sign Post never).
+  const fits = (c: string) => !/post/i.test(c) && (/print/i.test(c) || /rider/i.test(c) === rider);
+  if (material && !catalog.materials.some((m) => m.name.toLowerCase() === material.toLowerCase() && fits(m.category))) throw new AppError(`${label}: unknown material "${material}".`, 400);
   const optionIds = [...new Set([...(Array.isArray(d.optionIds) ? d.optionIds : []), d.optionId].map((x) => text(x, 40)).filter(Boolean))].slice(0, 20);
   const picked = optionIds.map((id) => catalog.options.find((o) => o.id === id && o.appliesTo.includes(rider ? 'rider' : 'sign')));
   if (picked.some((o) => !o)) throw new AppError(`${label}: a selected print option is not available.`, 400);

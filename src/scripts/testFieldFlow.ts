@@ -76,7 +76,8 @@ import { Notification } from '../modules/notification/notification.model';
     assert.equal(ready.status, 200); assert.equal(ready.body.data.readyForInstall, true); assert.equal(ready.body.data.status, 'Scheduled Up'); step('Ready for Install is saved as a flag and leaves the status alone');
     const reread = (await call(inst1, 'GET', `/orders/${order._id}`)).body.data;
     assert.equal(reread.readyForInstall, true); assert.equal(reread.readyForInstallBy, inst1.name); step('readiness survives a reload');
-    const undone = await call(inst1, 'PATCH', `/orders/${order._id}/pull-list`, { pullList: reread.pullList.map((i: any, n: number) => ({ ...i, checked: n === 0 ? false : i.checked })) });
+    assert.ok(reread.pullList.every((i: any) => i.pulled && !i.checked)); step('verifying the pull list does not tick the checklist');
+    const undone = await call(inst1, 'PATCH', `/orders/${order._id}/pull-list`, { pullList: reread.pullList.map((i: any, n: number) => ({ ...i, pulled: n === 0 ? false : i.pulled })) });
     assert.equal(undone.body.data.readyForInstall, false); step('un-verifying an item clears readiness');
     assert.equal((await call(inst2, 'POST', `/orders/${order._id}/pull-list/scan`, { code: 'SC-0001-001' })).status, 403); step("another installer cannot scan someone else's order");
 
@@ -85,7 +86,10 @@ import { Notification } from '../modules/notification/notification.model';
     const blockedByPull = await call(inst1, 'PATCH', `/orders/${order._id}`, { status: 'Installed' });
     assert.equal(blockedByPull.status, 400); assert.match(blockedByPull.body.message, /checklist/i); step('Installed needs the pull list verified');
     await scan('SC-0001-001').catch(() => null);
-    await call(inst1, 'PATCH', `/orders/${order._id}/pull-list`, { pullList: (await call(inst1, 'GET', `/orders/${order._id}`)).body.data.pullList.map((i: any) => ({ ...i, checked: true })) });
+    const tickAll = async () => call(inst1, 'PATCH', `/orders/${order._id}/pull-list`, { pullList: (await call(inst1, 'GET', `/orders/${order._id}`)).body.data.pullList.map((i: any) => ({ ...i, checked: true })) });
+    assert.equal((await tickAll()).status, 409); step('the checklist cannot start before the pull list is Ready for Transit');
+    await call(inst1, 'PATCH', `/orders/${order._id}/pull-list`, { readyForInstall: true });
+    await tickAll();
     const done = await call(inst1, 'PATCH', `/orders/${order._id}`, { status: 'Installed' });
     assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(done.body.data.status, 'Installed'); assert.deepEqual(done.body.data.nextStatuses, []); step('Installed works once photo and pull list are in place');
 

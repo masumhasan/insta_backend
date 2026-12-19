@@ -32,7 +32,8 @@ export async function getDashboardMetrics(granularity: TrendGranularity = 'month
   const [orders, unpaidInvoices, lowStockInventory] = await Promise.all([
     Order.find({}, 'type status paymentStatus totalAmount price refunds events createdAt dueDate').lean(),
     ClientInvoice.countDocuments({ payment: 'Unpaid' }),
-    Inventory.countDocuments({ available: { $lte: LOW_STOCK_AT } }),
+    // Serial-numbered items (lockboxes) are only In Stock / Out of Stock, never "low".
+    Inventory.countDocuments({ $or: [{ available: { $lte: 0 } }, { available: { $lte: LOW_STOCK_AT }, itemType: { $not: /lockbox/i }, serialNo: { $in: ['', null] } }] }),
   ]);
 
   const live = orders.filter((o: any) => !/^cancelled$/i.test(o.status));

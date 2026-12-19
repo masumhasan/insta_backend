@@ -9,6 +9,7 @@ import { isOrderVisibleToUser } from './order.service';
 import { withPullBarcodes } from './order.pullBarcodes';
 import { withChecklists } from './order.checklist';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
+import { isFieldUser } from './order.workflow';
 import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
 
 const findOrderOrThrow = async (id: string) => {
@@ -18,6 +19,13 @@ const findOrderOrThrow = async (id: string) => {
   if (!order) throw new AppError('Order not found.', 404);
   return order;
 };
+
+/** Pull-list tick of a row. `checked` is the on-site checklist; older rows have no `pulled` and count as pulled when checked. */
+const isPulled = (i: any) => i.pulled ?? !!i.checked;
+/** Items flagged missing on the pull list. The checklist's own "Hardware: ..." / "Unit: ..." entries are about the job site and do not undo the pull. */
+const pullMissing = (items: unknown) => (Array.isArray(items) ? items : []).filter((m) => !/^(Hardware|Unit): /.test(String(m)));
+/** The checklist ticks of a row (itself and its hardware), to see whether a save touches the checklist. A row that is not saved yet counts as unticked. */
+const checklistSig = (i: any) => `${!!i?.checked}/${(i?.hardware || []).filter((h: any) => h.checked || h.missing).length}`;
 
 const parseMoney = (val: any): number => {
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -183,8 +191,9 @@ export class OrderLifecycleService {
   }
 
   /**
-   * Pull list: the warehouse/installer verifies every item for an order, then marks it Ready for Install.
+   * Pull list: the installer verifies (`pulled`) every item for an order, then marks it Ready for Transit (the `readyForInstall` flag).
    * Readiness is its own flag (it never overwrites the order status) and is cleared again if an item is un-verified.
+   * The on-site checklist (`checked`) is separate: a technician can only start it once the pull list is ready.
    */
   static async updatePullList(id: string, payload: { pullList?: any[]; readyForInstall?: boolean; missingItems?: string[] }, user?: any) {
     // Ticking saves the whole checklist, so two quick ticks can collide on the document version: retry on the fresh copy instead of failing.
@@ -209,6 +218,8 @@ export class OrderLifecycleService {
         const prev: any = before.get(raw.id);
         const checked = !!raw.checked;
         const justChecked = checked && !prev?.checked;
+        const pulled = raw.pulled !== undefined ? !!raw.pulled : prev ? isPulled(prev) : raw.condition === 'new_item';
+        const justPulled = pulled && !(prev && isPulled(prev));
         return {
           id: raw.id,
           product: raw.product,
@@ -244,17 +255,23 @@ export class OrderLifecycleService {
           checked,
           checkedAt: checked ? (justChecked ? now : prev?.checkedAt || now) : '',
           checkedBy: checked ? (justChecked ? user?.name || '' : prev?.checkedBy || '') : '',
+          pulled,
+          pulledAt: pulled ? (justPulled ? now : prev?.pulledAt || prev?.checkedAt || now) : '',
+          pulledBy: pulled ? (justPulled ? user?.name || '' : prev?.pulledBy || prev?.checkedBy || '') : '',
         };
       }) as any;
+      if (isFieldUser(user) && !order.pullReadyAt && (order.pullList as any[]).some((i) => checklistSig(i) !== checklistSig(before.get(i.id)))) {
+        throw new AppError('Mark the pull list Ready for Transit before starting the checklist.', 409);
+      }
     }
     if (Array.isArray(payload.missingItems)) order.missingItems = payload.missingItems;
 
     const list: any[] = order.pullList || [];
-    const unverified = list.filter((i) => !i.checked).length;
-    const missing = (order.missingItems || []).length;
+    const unverified = list.filter((i) => !isPulled(i)).length;
+    const missing = pullMissing(order.missingItems).length;
 
     if (payload.readyForInstall === true) {
-      if (list.length === 0) throw new AppError('This order has no checklist items.', 400);
+      if (list.length === 0) throw new AppError('This order has no pull list items.', 400);
       if (unverified > 0) throw new AppError(`Verify every item first (${unverified} still to verify).`, 400);
       if (missing > 0) throw new AppError('Resolve the items flagged missing before marking the order ready.', 400);
       order.pullReadyAt = new Date();
@@ -277,7 +294,7 @@ export class OrderLifecycleService {
     } else if (payload.readyForInstall === true) {
       await NotificationService.safeNotify({
         recipientRole: 'Sign company',
-        title: `Pull Ready for Install (${order.orderNumber})`,
+        title: `Pull Ready for Transit (${order.orderNumber})`,
         message: `${order.type} at ${order.address} has every pull item verified and is ready for the field.`,
         type: 'order',
         referenceId: order.orderNumber,
@@ -320,24 +337,24 @@ export class OrderLifecycleService {
       if (derived.pullList?.length) order.pullList = derived.pullList as any;
     }
     const list: any[] = order.pullList || [];
-    const target = list.find((i) => !i.checked && same(i));
+    const target = list.find((i) => !isPulled(i) && same(i));
     if (!target) {
       throw new AppError(
-        list.some(same) ? `"${inv.product}" is already verified on this order.` : `"${inv.product}" is not on this order's checklist.`,
+        list.some(same) ? `"${inv.product}" is already verified on this order.` : `"${inv.product}" is not on this order's pull list.`,
         list.some(same) ? 409 : 404
       );
     }
-    target.checked = true;
+    target.pulled = true;
     target.barcode = clean;
-    target.checkedAt = new Date().toISOString();
-    target.checkedBy = user?.name || '';
+    target.pulledAt = new Date().toISOString();
+    target.pulledBy = user?.name || '';
     order.markModified('pullList');
-    if (list.some((i) => !i.checked)) {
+    if (list.some((i) => !isPulled(i))) {
       order.pullReadyAt = undefined;
       order.pullReadyBy = '';
     }
     await order.save();
-    return { _id: order._id.toString(), verified: inv.product, pullList: (await withPullBarcodes([{ pullList: (order.toObject() as any).pullList }]))[0].pullList, remaining: list.filter((i) => !i.checked).length };
+    return { _id: order._id.toString(), verified: inv.product, pullList: (await withPullBarcodes([{ pullList: (order.toObject() as any).pullList }]))[0].pullList, remaining: list.filter((i) => !isPulled(i)).length };
   }
 
   static async importCsvRows(rows: any[]) {

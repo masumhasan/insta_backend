@@ -4,6 +4,8 @@ import { InventoryReturnService } from './return.service';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { prepareNoteMentions } from './inventory.notes';
+import { extractImageFields } from '../../utils/imageGuard';
+import { AppError } from '../../utils/apiError';
 
 export const getInventory = asyncHandler(async (req: Request, res: Response) => {
   const data = await InventoryService.getInventory(req.query, (req as any).user);
@@ -16,6 +18,8 @@ export const getInventoryItem = asyncHandler(async (req: Request, res: Response)
 });
 
 export const createInventoryItem = asyncHandler(async (req: Request, res: Response) => {
+  // Every new item needs its own photo (the CSV import and design pieces go through the service, not this route).
+  if (!extractImageFields(req.body).imageUrl) throw new AppError('Add a photo for this item.', 400);
   const data = await InventoryService.createInventoryItem(req.body);
   return ApiResponse.success(res, 201, 'Inventory item created successfully', data);
 });
@@ -100,6 +104,17 @@ export const generateInventoryUnits = asyncHandler(async (req: Request, res: Res
   const { count, addStock, barcodes } = req.body || {};
   const data = await InventoryService.generateUnits(String(req.params.id), Number(count), addStock === true || addStock === 'true', barcodes);
   return ApiResponse.success(res, 200, 'Unit barcodes generated successfully', data);
+});
+
+export const deleteInventoryUnits = asyncHandler(async (req: Request, res: Response) => {
+  const { barcodes, removeStock } = req.body || {};
+  const data = await InventoryService.deleteUnits(String(req.params.id), barcodes, removeStock === true || removeStock === 'true');
+  return ApiResponse.success(res, 200, 'Unit barcodes deleted successfully', data);
+});
+
+export const getInventoryUnitHistory = asyncHandler(async (req: Request, res: Response) => {
+  const data = await InventoryService.getUnitHistory(String(req.params.id), String(req.params.unit));
+  return ApiResponse.success(res, 200, 'Unit history retrieved successfully', data);
 });
 
 export const updateInventoryUnit = asyncHandler(async (req: Request, res: Response) => {

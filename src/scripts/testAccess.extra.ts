@@ -104,7 +104,7 @@ export async function runExtraChecks(call: Call, check: Check, who: Record<strin
     check(order?.data && order.data.noteLog === undefined, 'internal notes are not part of the order payload');
   }
   if (installer) {
-    const inv = await json(await call({ who: 'Admin', method: 'POST', path: '/inventory', body: { product: 'guardtest', itemType: 'Sign Panel', available: 1 }, expect: [200, 201] }));
+    const inv = await json(await call({ who: 'Admin', method: 'POST', path: '/inventory', body: { product: 'guardtest', itemType: 'Sign Panel', available: 1, imageUrl: 'https://res.cloudinary.com/guardtest/image/upload/guardtest.png' }, expect: [200, 201] }));
     const invId = inv?.data?._id;
     if (invId) {
       const notes = `guardtest restock for @${installer.name}`;

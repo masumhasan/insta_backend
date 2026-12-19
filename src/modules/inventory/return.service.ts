@@ -117,7 +117,8 @@ export class InventoryReturnService {
     let itemName = String(payload.itemName || '').trim();
     let inventoryDoc: any = null;
 
-    if (payload.inventoryId && String(payload.inventoryId).match(/^[0-9a-fA-F]{24}$/)) {
+    // A New Item is something not in inventory, so it is never linked to an existing item.
+    if (cond !== 'new_item' && payload.inventoryId && String(payload.inventoryId).match(/^[0-9a-fA-F]{24}$/)) {
       inventoryDoc = await Inventory.findById(payload.inventoryId);
       if (inventoryDoc && !itemName) itemName = inventoryDoc.product;
     }
