@@ -35,7 +35,7 @@ export const transferInstalledOrders = asyncHandler(async (req: Request, res: Re
   if (orderIds && orders.length !== orderIds.length) throw new AppError('Some of the chosen properties are not installed orders of the account they move from.', 400);
   if (!orders.length) throw new AppError(`${from.name} has no installed properties to move.`, 404);
 
-  const text = `Property moved from ${from.name} to ${to.name}${note ? `: ${note}` : ''}`;
+  const text = `Property moved from ${from.name} to ${to.name}${note ? `: ${note}` : ''}. Its invoice stays with ${from.name}, who paid it.`;
   const entry = { id: `transfer-${Date.now()}`, text, status: 'Ownership transfer', mentions: [], author: actor?.name || 'Staff', authorId: String(actor?._id || ''), createdAt: new Date() };
   // The status guard keeps an order that changed in the meantime (e.g. just removed) from being moved.
   const done = await Order.updateMany(

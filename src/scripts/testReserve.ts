@@ -30,12 +30,13 @@ const ADDRESS = 'guardtest reserve 1 Test St';
 
   await connectDatabase();
   const admin: any = await User.findOne({ role: 'Admin', status: 'active' });
-  if (!admin) throw new Error('needs an active Admin');
+  const agent: any = await User.findOne({ role: 'Agent', status: 'active' });
+  if (!admin || !agent) throw new Error('needs an active Admin and an active Agent');
   const item: any = await Inventory.create({ product: 'guardtest directional', itemId: 'GT-0003', itemType: 'Directional', size: 'Standard', available: 10, installed: 0, total: 10, owner: 'Instapost LLC', location: 'Warehouse-GT' });
   const id = String(item._id);
   const row = async () => ((await InventoryService.getInventory({ search: 'GT-0003' }, admin)) as any[])[0];
   const place = (qty: number) =>
-    OrderService.createOrder({ type: 'For Sale Directionals', address: ADDRESS, totalAmount: 10, dueDate: 'ASAP', paymentStatus: 'Unpaid', specifications: { lat: 1, lng: 1, signs: { directional: { id, name: item.product, quantity: qty } } } }, admin);
+    OrderService.createOrder({ type: 'For Sale Directionals', address: ADDRESS, agentId: String(agent._id), agentName: agent.name, totalAmount: 10, dueDate: 'ASAP', paymentStatus: 'Unpaid', specifications: { lat: 1, lng: 1, signs: { directional: { id, name: item.product, quantity: qty } } } }, admin);
   const refused = async (qty: number) => {
     try {
       await place(qty);
@@ -49,6 +50,9 @@ const ADDRESS = 'guardtest reserve 1 Test St';
     const a = await place(5);
     let r = await row();
     check(r.available === 10 && r.reserved === 5 && r.availableToOrder === 5, 'After an order for 5 of 10, 5 are reserved and 5 are left to order (on hand stays 10)');
+    const hist = async () => (((await Inventory.findById(id).lean()) as any).history || []) as any[];
+    let h = await hist();
+    check(h[0]?.status === 'Reserved' && h[0].address === ADDRESS && String(h[0].notes).includes(`#${a.id}`), 'Placing an order writes Reserved to the item history with the order number and property address');
     check((await refused(6)) === 409, 'The next order for 6 is refused');
     const b = await place(5);
     r = await row();
@@ -58,7 +62,9 @@ const ADDRESS = 'guardtest reserve 1 Test St';
     await OrderService.updateOrder(a.id, { status: 'Cancelled' }, admin);
     r = await row();
     check(r.reserved === 5 && r.availableToOrder === 5, 'Cancelling an order gives its stock back');
-    await Order.updateOne({ _id: b._id }, { $set: { status: 'Installed' } });
+    h = await hist();
+    check(h[0]?.status === 'Released' && h[0].address === ADDRESS, 'Cancelling writes Released to the item history');
+    await Order.updateOne({ _id: b._id }, { $set: { status: 'Installed' } }); // staff cannot set Installed through the API; the technician does
     r = await row();
     check(r.reserved === 0 && r.availableToOrder === 10, 'An installed order no longer holds stock (the warehouse counts it out by hand)');
 

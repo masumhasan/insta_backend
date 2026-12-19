@@ -60,6 +60,11 @@ export const createReturn = asyncHandler(async (req: Request, res: Response) => 
   return ApiResponse.success(res, 201, 'Return processed successfully', data);
 });
 
+export const deleteNewItemReturn = asyncHandler(async (req: Request, res: Response) => {
+  const data = await InventoryReturnService.deleteNewItemReturn(req.params.id as string, (req as any).user);
+  return ApiResponse.success(res, 200, 'New item removed', data);
+});
+
 export const processQueueItem = asyncHandler(async (req: Request, res: Response) => {
   const data = await InventoryReturnService.processQueueItem(req.params.id as string, req.body, (req as any).user);
   return ApiResponse.success(res, 200, 'Queue item processed successfully', data);

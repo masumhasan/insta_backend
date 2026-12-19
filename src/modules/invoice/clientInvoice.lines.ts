@@ -22,13 +22,15 @@ export function invoiceBreakdown(doc: any, order: any | null): { lineItems: Invo
   const extras: any[] = useOrder && Array.isArray(order.extraCharges) ? order.extraCharges.filter((e: any) => isNum(e?.amount)) : [];
   const extrasSum = money(extras.reduce((s, e) => s + Number(e.amount), 0));
   const rush = useOrder ? money(order.rushFee) : 0;
+  const travel = useOrder ? money(order.travelFee) : 0;
   const discount = money(useOrder ? order.discountAmount : doc.discountAmount);
   const tax = money(useOrder ? order.taxAmount : doc.taxAmount);
-  const base = money(useOrder && Number(order.subtotal) > 0 ? order.subtotal : useOrder ? price - extrasSum - tax - rush + discount : Number(doc.subtotal) || price - tax);
-  const other = money(price - extrasSum - base - rush + discount - tax);
+  const base = money(useOrder && Number(order.subtotal) > 0 ? order.subtotal : useOrder ? price - extrasSum - tax - rush - travel + discount : Number(doc.subtotal) || price - tax);
+  const other = money(price - extrasSum - base - rush - travel + discount - tax);
 
   const feeLines: InvoiceFeeLine[] = [];
   if (rush > 0) feeLines.push({ label: 'Rush fee', amount: rush });
+  if (travel > 0) feeLines.push({ label: 'Travel fee', amount: travel });
   if (discount > 0) feeLines.push({ label: 'Discount', amount: -discount });
   if (Math.abs(other) >= 0.01) feeLines.push({ label: other > 0 ? 'Card processing fee' : 'Adjustment', amount: other });
   if (tax > 0) feeLines.push({ label: 'Tax', amount: tax });
@@ -67,7 +69,7 @@ export async function ordersForInvoices(docs: any[]): Promise<Map<string, any>> 
   const numbers = [...new Set(docs.map((d) => String(d.orderId || '')).filter(Boolean))];
   if (!numbers.length) return new Map();
   const orders = await Order.find({ orderNumber: { $in: numbers } })
-    .select('orderNumber type address totalAmount subtotal rushFee discountAmount taxAmount extraCharges specifications.postSetups specifications.addons specifications.lockbox')
+    .select('orderNumber type address totalAmount subtotal rushFee travelFee discountAmount taxAmount extraCharges specifications.postSetups specifications.addons specifications.lockbox')
     .lean();
   return new Map(orders.map((o: any) => [String(o.orderNumber), o]));
 }

@@ -8,11 +8,13 @@ import type { GeocodeResult } from './geocode.service';
 export const googleEnabled = () => !!config.googleMapsKey;
 
 const TIMEOUT = 6000;
+/** Typeahead needs an answer fast: one shared deadline for the autocomplete call and its place lookups. */
+const SUGGEST_TIMEOUT = 3000;
 
 async function gfetch(url: string, init: RequestInit & { fieldMask?: string } = {}): Promise<any> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Goog-Api-Key': config.googleMapsKey };
   if (init.fieldMask) headers['X-Goog-FieldMask'] = init.fieldMask;
-  const res = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(TIMEOUT) });
+  const res = await fetch(url, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(TIMEOUT) });
   const body: any = await res.json().catch(() => ({}));
   // Never echo the provider message: it can quote request details. Status alone is enough to debug.
   if (!res.ok) throw new Error(`Google responded ${res.status} ${body?.error?.status || ''}`.trim());
@@ -65,10 +67,11 @@ export type Suggestion = {
 const details = new Map<string, Suggestion | null>();
 
 /** Place Details (New) for one prediction: structured address plus coordinates. Cached per place id. */
-async function placeToSuggestion(placeId: string): Promise<Suggestion | null> {
+async function placeToSuggestion(placeId: string, signal: AbortSignal): Promise<Suggestion | null> {
   if (details.has(placeId)) return details.get(placeId)!;
   const p = await gfetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
     fieldMask: 'formattedAddress,location,addressComponents',
+    signal,
   });
   const c = (p.addressComponents || []) as any[];
   const street = [part(c, 'street_number'), part(c, 'route')].filter(Boolean).join(' ');
@@ -92,8 +95,10 @@ async function placeToSuggestion(placeId: string): Promise<Suggestion | null> {
 
 /** Places Autocomplete (New), US only, biased to Dallas like the old provider. shortcut: no session token, so each pick bills as separate calls; add one if volume grows. */
 export async function googleSuggest(q: string): Promise<Suggestion[]> {
+  const signal = AbortSignal.timeout(SUGGEST_TIMEOUT);
   const body = await gfetch('https://places.googleapis.com/v1/places:autocomplete', {
     method: 'POST',
+    signal,
     body: JSON.stringify({
       input: q,
       includedRegionCodes: ['us'],
@@ -101,7 +106,7 @@ export async function googleSuggest(q: string): Promise<Suggestion[]> {
     }),
   });
   const ids: string[] = (body.suggestions || []).map((s: any) => s.placePrediction?.placeId).filter(Boolean).slice(0, 6);
-  const rows = await Promise.all(ids.map((id) => placeToSuggestion(id).catch(() => null)));
+  const rows = await Promise.all(ids.map((id) => placeToSuggestion(id, signal).catch(() => null)));
   return rows.filter((s): s is Suggestion => !!s);
 }
 

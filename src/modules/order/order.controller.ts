@@ -1,4 +1,5 @@
 import { getPricingConfig, couponDiscount } from './order.pricing';
+import { travelFeeForAddress } from './order.travel';
 import { Request, Response } from 'express';
 import { OrderService } from './order.service';
 import { OrderLifecycleService } from './order.lifecycle.service';
@@ -131,6 +132,11 @@ export const previewCoupon = asyncHandler(async (req: Request, res: Response) =>
   const subtotal = Math.max(0, Number(req.query.subtotal) || 0);
   const discountAmount = await couponDiscount(req.query.code, subtotal);
   return ApiResponse.success(res, 200, 'Coupon applied', { code: String(req.query.code || '').trim().toUpperCase(), discountAmount });
+});
+
+/** Checkout preview: the travel fee the server will add for this property address (same lookup as order creation). */
+export const previewTravelFee = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, 200, 'Travel fee', await travelFeeForAddress(req.query.address));
 });
 
 export const getPricing = asyncHandler(async (_req: Request, res: Response) => {

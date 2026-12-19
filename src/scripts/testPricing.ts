@@ -4,13 +4,14 @@ import { computeTotals, DEFAULT_PRICING, withExtraCharge } from '../modules/orde
 import { customPrintPrice, itemFeeOf, normalizeSize, setupTotal } from '../modules/order/order.postMath';
 import { computeSlots, toMinutes } from '../modules/ops/ops.availability';
 import { bestDiscount } from '../modules/order/order.discounts';
+import { travelFeeFromAreas, NO_TRAVEL_FEE } from '../modules/order/order.travel';
 import { payoutLines } from '../modules/invoice/technicianPayout.service';
 
 const cfg = DEFAULT_PRICING; // rush 25, card 3%, tax 8.25%
 
 // Card order, no rush, no discount: taxable 100 -> fee 3.00, tax 8.25, total 111.25
 assert.deepEqual(computeTotals({ subtotal: 100, rush: false, creditCard: true, discountAmount: 0 }, cfg), {
-  subtotal: 100, discountAmount: 0, rushFee: 0, creditCardFee: 3, taxAmount: 8.25, totalAmount: 111.25,
+  subtotal: 100, discountAmount: 0, rushFee: 0, travelFee: 0, creditCardFee: 3, taxAmount: 8.25, totalAmount: 111.25,
 });
 
 // Invoice order has no card fee; rush adds the rush fee before tax: taxable 125 -> tax 10.31
@@ -19,6 +20,22 @@ assert.equal(inv.rushFee, 25);
 assert.equal(inv.creditCardFee, 0);
 assert.equal(inv.taxAmount, 10.31);
 assert.equal(inv.totalAmount, 135.31);
+
+// Travel fee is its own line, taxed with the rush fee and not discounted: taxable 100 + 12 -> tax 9.24, total 121.24 (invoice).
+const trav = computeTotals({ subtotal: 100, rush: false, creditCard: false, discountAmount: 0, travelFee: 12 }, cfg);
+assert.equal(trav.travelFee, 12);
+assert.equal(trav.taxAmount, 9.24);
+assert.equal(trav.totalAmount, 121.24);
+
+// Travel fee from a Service Area: distance bands from the centre pin; outside the radius or past the last band = no fee.
+const centre = { lat: 34.7, lng: -86.75 };
+const area = { name: 'Metro', ...centre, radiusMiles: 40, charges: [{ toMiles: 20, fee: 0 }, { toMiles: 40, fee: 25 }] };
+const north = (miles: number) => ({ lat: centre.lat + miles / 69.1, lng: centre.lng });
+assert.deepEqual(travelFeeFromAreas(north(10), [area]), { fee: 0, miles: 10, areaName: 'Metro' });
+assert.equal(travelFeeFromAreas(north(30), [area]).fee, 25);
+assert.deepEqual(travelFeeFromAreas(north(60), [area]), NO_TRAVEL_FEE);
+assert.deepEqual(travelFeeFromAreas(north(5), []), NO_TRAVEL_FEE);
+assert.equal(travelFeeFromAreas(north(500), [{ ...area, radiusMiles: 0, charges: [{ toMiles: 0, fee: 9 }] }]).fee, 9); // flat fee, no radius
 
 // A discount can never push the total below zero or exceed the order value.
 const free = computeTotals({ subtotal: 20, rush: false, creditCard: true, discountAmount: 500 }, cfg);

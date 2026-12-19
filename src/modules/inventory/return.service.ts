@@ -1,6 +1,5 @@
 import { ReturnRecord } from './return.model';
 import { Inventory } from './inventory.model';
-import { generateItemId } from './inventory.codes';
 import { AppError } from '../../utils/apiError';
 import { NotificationService } from '../notification/notification.service';
 import { Order } from '../order/order.model';
@@ -178,40 +177,26 @@ export class InventoryReturnService {
           address: inventoryDoc.location || 'Warehouse-1',
           installer: record.recoveredBy,
           agent: inventoryDoc.owner,
-          notes: `Returned (${cond}, qty: ${qty}) ${notes}`.trim(),
+          notes: `Returned (${cond}, qty: ${qty})${record.orderId ? ` from order #${record.orderId}` : ''}${record.recoveredFrom ? ` at ${record.recoveredFrom}` : ''} ${notes}`.trim(),
         },
         ...(inventoryDoc.history || []),
       ];
       await inventoryDoc.save();
-    } else if (cond === 'new_item' && !inventoryDoc && !fieldStaff) {
-      const newItemType = payload.itemType || 'Rider';
-      const newItemId = await generateItemId(newItemType);
-      await Inventory.create({
-        product: itemName,
-        itemType: newItemType,
-        itemId: newItemId,
-        size: payload.size || 'Standard',
-        owner: record.agent || 'Instapost LLC',
-        available: qty,
-        installed: 0,
-        total: qty,
-        barcode: newItemId,
-        location: 'Warehouse Queue (New Item)',
-        history: [
-          {
-            id: `hist-${Date.now()}`,
-            date: new Date().toISOString().split('T')[0],
-            status: 'Processing for Return',
-            address: record.recoveredFrom || 'Field Removal',
-            installer: record.recoveredBy,
-            agent: record.agent,
-            notes: `New field item logged (${qty})`,
-          },
-        ],
-      });
     }
+    // A new item is never added to inventory here: it waits in the New Item queue until the warehouse adds it ("Add New Inventory Item").
 
     return { ...record.toObject(), id: String(record._id) };
+  }
+
+  /** Undo a New Item that was logged by mistake (typo, wrong item): only while it still waits in the queue, and technicians only their own. */
+  static async deleteNewItemReturn(id: string, user?: any) {
+    const record: any = await ReturnRecord.findById(id);
+    if (!record) throw new AppError('Return not found.', 404);
+    if (record.condition !== 'new_item' || record.status !== 'Pending Review') throw new AppError('Only a New Item that is still waiting in the queue can be removed.', 400);
+    if (isFieldUser(user) && record.recoveredBy !== user.name) throw new AppError('You can only remove items you logged.', 403);
+    await ReturnRecord.deleteOne({ _id: record._id });
+    await Order.updateOne({ orderNumber: record.orderId }, { $pull: { 'specifications.foundItems': { id: String(record._id) } } });
+    return { id };
   }
 
   static processQueueItem(id: string, payload: any, user?: any) {

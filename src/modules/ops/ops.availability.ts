@@ -7,6 +7,7 @@ import { formatUsDate } from '../../utils/formatUsDate';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { closedWeekdays, weekdayOf } from '../order/order.businessDays';
+import { STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 
 /**
  * Live media appointment slots.
@@ -114,7 +115,14 @@ async function bookedOrders(date: string, excludeOrderId?: string) {
     .filter(Boolean) as { start: number; end: number }[];
 }
 
-export async function getMediaAvailability(query: { date?: unknown; durationMinutes?: unknown; excludeOrderId?: string }) {
+/** Staff always may; a customer only when staff switched "Allow same-day media" on (an assistant follows their agent). */
+export async function canBookSameDayMedia(user: any): Promise<boolean> {
+  if (!user || (STAFF_ROLES as readonly string[]).includes(user.role) || user.allowSameDayMedia) return true;
+  if (user.role === 'Assistant' && user.parentAgentId) return !!(await User.findById(user.parentAgentId).select('allowSameDayMedia').lean() as any)?.allowSameDayMedia;
+  return false;
+}
+
+export async function getMediaAvailability(query: { date?: unknown; durationMinutes?: unknown; excludeOrderId?: string; blockToday?: boolean }) {
   const date = String(query.date || '').trim();
   if (!ISO_DATE.test(date) || Number.isNaN(new Date(`${date}T12:00:00Z`).getTime())) throw new AppError('date must be YYYY-MM-DD.', 400);
   const duration = Math.round(Number(query.durationMinutes) || 60);
@@ -130,6 +138,7 @@ export async function getMediaAvailability(query: { date?: unknown; durationMinu
   const close = toMinutes(row.end) ?? 18 * 60;
   const now = nowIn(zone.timeZone);
   if (date < now.date) return { ...base, open: toLabel(open), close: toLabel(close), closed: true, reason: 'This date has passed.', slots: [] as string[] };
+  if (query.blockToday && date === now.date) return { ...base, open: toLabel(open), close: toLabel(close), closed: true, reason: 'Same-day media is not available.', slots: [] as string[] };
 
   const [events, orders, photographers] = await Promise.all([
     CalendarEvent.find({ date }).select('time durationMinutes').lean(),
@@ -148,10 +157,10 @@ export async function getMediaAvailability(query: { date?: unknown; durationMinu
 }
 
 /** Re-checked when a media order is placed so two people cannot book the same time. */
-export async function assertMediaSlotFree(date: string, slot: string, durationMinutes: number, excludeOrderId?: string) {
+export async function assertMediaSlotFree(date: string, slot: string, durationMinutes: number, excludeOrderId?: string, blockToday = false) {
   const start = toMinutes(slot);
   if (start === null) throw new AppError('Choose an appointment time.', 400);
-  const day = await getMediaAvailability({ date, durationMinutes, excludeOrderId });
+  const day = await getMediaAvailability({ date, durationMinutes, excludeOrderId, blockToday });
   if (!day.slots.includes(toLabel(start))) {
     throw new AppError(`${toLabel(start)} on ${formatUsDate(date)} is no longer available for a ${durationMinutes} minute appointment. Pick another time.`, 409);
   }
@@ -159,6 +168,6 @@ export async function assertMediaSlotFree(date: string, slot: string, durationMi
 }
 
 export const getMediaAvailabilityHandler = asyncHandler(async (req: Request, res: Response) => {
-  const data = await getMediaAvailability({ date: req.query.date, durationMinutes: req.query.durationMinutes ?? req.query.duration, excludeOrderId: req.query.excludeOrderId ? String(req.query.excludeOrderId) : undefined });
+  const data = await getMediaAvailability({ date: req.query.date, durationMinutes: req.query.durationMinutes ?? req.query.duration, excludeOrderId: req.query.excludeOrderId ? String(req.query.excludeOrderId) : undefined, blockToday: !(await canBookSameDayMedia((req as any).user)) });
   return ApiResponse.success(res, 200, 'Media availability computed', data);
 });

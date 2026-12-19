@@ -8,6 +8,7 @@ import { formatUsDate } from '../../utils/formatUsDate';
 import { isOrderVisibleToUser } from './order.service';
 import { withPullBarcodes } from './order.pullBarcodes';
 import { withChecklists } from './order.checklist';
+import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
 
 const findOrderOrThrow = async (id: string) => {
@@ -236,6 +237,7 @@ export class OrderLifecycleService {
           groupImage: raw.groupImage ?? prev?.groupImage ?? '',
           groupNote: String(raw.groupNote ?? prev?.groupNote ?? '').slice(0, 300),
           note: String(raw.note ?? prev?.note ?? '').slice(0, 300),
+          staffNote: String(isStaff(user) ? raw.staffNote ?? prev?.staffNote ?? '' : prev?.staffNote ?? '').slice(0, 300),
           condition: String(raw.condition ?? prev?.condition ?? '').slice(0, 20),
           cost: Math.max(0, Number(raw.cost ?? prev?.cost) || 0),
           unitCode: String(raw.unitCode ?? prev?.unitCode ?? '').slice(0, 60),

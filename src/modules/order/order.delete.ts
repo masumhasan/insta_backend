@@ -4,6 +4,7 @@ import { Order } from './order.model';
 import { ClientInvoice, TechnicianInvoice } from '../invoice/invoice.model';
 import { recalculateTechTotals } from '../invoice/technicianInvoice.service';
 import { MediaDelivery, MediaTask } from '../ops/ops.model';
+import { logOrderMove } from '../inventory/inventory.reserve';
 import { CloudinaryService } from '../../utils/cloudinary.service';
 import { AppError } from '../../utils/apiError';
 import { ApiResponse } from '../../utils/apiResponse';
@@ -33,6 +34,7 @@ export const deleteOrder = asyncHandler(async (req: Request, res: Response) => {
   }
 
   await Order.deleteOne({ _id: order._id });
+  if (!/^(installed|removed|completed|cancell?ed)$/i.test(String(order.status))) await logOrderMove(order, 'Released', 'order deleted, back in available stock');
 
   for (const t of techInvoices) {
     t.appointmentList = t.appointmentList.filter((a: any) => a.orderId !== no);

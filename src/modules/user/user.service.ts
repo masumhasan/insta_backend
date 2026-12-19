@@ -22,6 +22,8 @@ export interface IGetUsersQuery {
   page?: string | number;
   limit?: string | number;
   sort?: string;
+  /** "1"/"true": skip the order stats and office-name lookup (pickers only need name, role, contact). */
+  light?: string;
 }
 
 export class UserService {
@@ -74,9 +76,10 @@ export class UserService {
       ).skip(skip).limit(limit).lean(),
     ]);
 
-    const stats = await customerStats(users.filter((u: any) => u.role === 'Agent').map((u: any) => String(u._id)));
+    const light = ['1', 'true'].includes(String(query.light));
+    const stats = light ? new Map() : await customerStats(users.filter((u: any) => u.role === 'Agent').map((u: any) => String(u._id)));
     // The office shown is always the linked office account's name (what "Office & Who Pays" shows), not older typed text.
-    const officeIds = [...new Set(users.map((u: any) => String(u.officeId || '')).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)))];
+    const officeIds = light ? [] : [...new Set(users.map((u: any) => String(u.officeId || '')).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)))];
     const officeNames = new Map((officeIds.length ? await User.find({ _id: { $in: officeIds } }).select('name').lean() : []).map((o: any) => [String(o._id), String(o.name || '')]));
     const formattedUsers = users.map((u: any) => ({
       totalOrders: statsOf(stats, String(u._id)).totalOrders,
@@ -97,6 +100,8 @@ export class UserService {
       officeId: u.officeId || '',
       payer: u.payer || '',
       officePays: !!u.officePays,
+      allowSameDayMedia: !!u.allowSameDayMedia,
+      doesAllServices: !!u.doesAllServices,
       brokerage: u.brokerage || u.crm?.brokerage || '',
       brokerageId: u.brokerageId || '',
       howDidYouHear: u.howDidYouHear || '',
@@ -243,7 +248,7 @@ export class UserService {
     if (!self || isStaff(actor)) assertCanManage(actor, user.role, linkedAgentIds(user), 'edit');
     if (!isStaff(actor)) {
       // Managers and the user themselves cannot change identity, ownership or CRM/approval fields.
-      for (const k of ['role', 'parentAgentId', 'company', 'staffRole', 'teamLeadApplication', 'crm', 'paymentMethodPreference', 'email', 'brokerageId', 'officeId', 'payer', 'officePays', 'agentIds', 'officeServices']) delete payload[k];
+      for (const k of ['role', 'parentAgentId', 'company', 'staffRole', 'teamLeadApplication', 'crm', 'paymentMethodPreference', 'email', 'brokerageId', 'officeId', 'payer', 'officePays', 'agentIds', 'officeServices', 'allowSameDayMedia', 'doesAllServices']) delete payload[k];
       if (self || !['active', 'blocked'].includes(payload.status)) delete payload.status;
     }
     if (payload.role) {
@@ -263,6 +268,8 @@ export class UserService {
     if (payload.office !== undefined && user.role !== 'Agent') user.office = payload.office;
     if (payload.brokerage !== undefined) user.brokerage = payload.brokerage;
     await applyStaffProfileFields(user, payload);
+    if (payload.doesAllServices !== undefined) user.doesAllServices = payload.doesAllServices === true || payload.doesAllServices === 'true';
+    if (payload.allowSameDayMedia !== undefined) user.allowSameDayMedia = payload.allowSameDayMedia === true || payload.allowSameDayMedia === 'true';
     if (payload.staffRole !== undefined) user.staffRole = payload.staffRole;
     if (payload.parentAgentId !== undefined) user.parentAgentId = payload.parentAgentId;
     if (payload.paymentMethodPreference !== undefined) {
@@ -325,6 +332,8 @@ export class UserService {
       officeId: user.officeId || '',
       payer: user.payer || '',
       officePays: !!user.officePays,
+      allowSameDayMedia: !!user.allowSameDayMedia,
+      doesAllServices: !!user.doesAllServices,
       officeServices: user.officeServices || [],
       agentIds: user.role === 'Assistant' ? linkedAgentIds(user) : [],
       brokerage: user.brokerage || '',

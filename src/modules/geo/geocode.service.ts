@@ -16,9 +16,9 @@ const TTL_MS = 24 * 60 * 60 * 1000;
 const normalise = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** Shared Photon (OpenStreetMap) search, US only. Throws when the provider fails, so callers never mistake an outage for "no match". */
-export async function photonSearch(q: string, limit: number, extra = ''): Promise<any[]> {
+export async function photonSearch(q: string, limit: number, extra = '', timeoutMs = 6000): Promise<any[]> {
   const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${limit}&lang=en&bbox=-125,24,-66,50${extra}`;
-  const res = await fetch(url, { headers: { 'User-Agent': 'instapost-geocoder' }, signal: AbortSignal.timeout(6000) });
+  const res = await fetch(url, { headers: { 'User-Agent': 'instapost-geocoder' }, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`Photon responded ${res.status}`);
   const json: any = await res.json();
   return Array.isArray(json.features) ? json.features : [];

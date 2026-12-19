@@ -4,6 +4,7 @@ import { ServiceItem } from '../catalog/service.model';
 import { AppError } from '../../utils/apiError';
 import { autoDiscountFor } from './order.discounts';
 import { User } from '../auth/user.model';
+import { travelFeeForAddress } from './order.travel';
 
 /** Business rates. Stored in the `pricing` app setting (editable by staff); these are only the starting values. */
 export type PricingConfig = { rushFee: number; creditCardFeePct: number; taxRatePct: number };
@@ -26,6 +27,8 @@ export type OrderTotals = {
   subtotal: number;
   discountAmount: number;
   rushFee: number;
+  /** Distance charge from the Service Area the property falls in. A line of its own, taxed like the rush fee. */
+  travelFee: number;
   creditCardFee: number;
   taxAmount: number;
   totalAmount: number;
@@ -33,16 +36,17 @@ export type OrderTotals = {
 
 /** Pure maths so it can be tested without a database. Mirrors the checkout page: fees and tax apply to (subtotal + rush - discount). */
 export function computeTotals(
-  input: { subtotal: number; rush: boolean; creditCard: boolean; discountAmount: number },
+  input: { subtotal: number; rush: boolean; creditCard: boolean; discountAmount: number; travelFee?: number },
   cfg: PricingConfig
 ): OrderTotals {
   const subtotal = money(Math.max(0, input.subtotal));
   const rushFee = input.rush ? cfg.rushFee : 0;
   const discountAmount = money(Math.min(Math.max(0, input.discountAmount), subtotal + rushFee));
-  const taxable = Math.max(0, subtotal + rushFee - discountAmount);
+  const travelFee = money(Math.max(0, Number(input.travelFee) || 0));
+  const taxable = Math.max(0, subtotal + rushFee + travelFee - discountAmount);
   const creditCardFee = input.creditCard ? money((taxable * cfg.creditCardFeePct) / 100) : 0;
   const taxAmount = money((taxable * cfg.taxRatePct) / 100);
-  return { subtotal, discountAmount, rushFee, creditCardFee, taxAmount, totalAmount: money(taxable + creditCardFee + taxAmount) };
+  return { subtotal, discountAmount, rushFee, travelFee, creditCardFee, taxAmount, totalAmount: money(taxable + creditCardFee + taxAmount) };
 }
 
 /** Looks the coupon up on the server. An unknown or expired code is an error, never a silent discount. */
@@ -101,6 +105,7 @@ export async function priceCustomerOrder(
       rush: String(payload.dueDate || '').toLowerCase() === 'rush' || Number(payload.rushFee) > 0,
       creditCard: paymentMethod === 'credit_card',
       discountAmount,
+      travelFee: (await travelFeeForAddress(payload.address)).fee,
     },
     cfg
   );

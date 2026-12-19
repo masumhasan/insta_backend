@@ -12,6 +12,7 @@ import {
   getReturns,
   getExpectedReturns,
   createReturn,
+  deleteNewItemReturn,
   processQueueItem,
   reverseQueueDecision,
   getInventoryQr,
@@ -33,6 +34,7 @@ router.get('/returns', fieldTeam, getReturns);
 router.get('/returns/expected', fieldTeam, getExpectedReturns);
 router.post('/returns', fieldTeam, createReturn);
 router.patch('/returns/:id', stockWriters, processQueueItem);
+router.delete('/returns/:id', fieldTeam, deleteNewItemReturn);
 // Only the platform Admin (also while acting as a Sign Company) can undo a queue decision made in error.
 router.post('/returns/:id/reverse', (req: AuthRequest, res, next) => (req.impersonatedBy ? next() : authorizeRoles('Admin')(req, res, next)), reverseQueueDecision);
 router.post('/import-csv', stockWriters, importInventoryCsv);

@@ -48,6 +48,10 @@ export interface IUserDocument extends Document {
   /** 'invoice_later' = the sign company approved this customer for Invoice Later (the checkout shows that tab only then). */
   paymentMethodPreference?: 'credit_card' | 'invoice_later' | '';
   /** Prepaid account: staff activate it and add money; orders are deducted from the balance (kept in cents). */
+  /** Staff switch: this customer may book a media shoot for today (off by default). */
+  allowSameDayMedia?: boolean;
+  /** Photographer who may also be put on installs and other order types (staff switch). */
+  doesAllServices?: boolean;
   prepaidEnabled?: boolean;
   prepaidBalanceCents?: number;
   /** When the user acknowledged the Terms & Conditions pop-up, and which version of the text it was. */
@@ -128,6 +132,8 @@ const userSchema = new Schema<IUserDocument>(
       enum: ['credit_card', 'invoice_later', ''],
       default: '',
     },
+    allowSameDayMedia: { type: Boolean, default: false },
+    doesAllServices: { type: Boolean, default: false },
     prepaidEnabled: { type: Boolean, default: false },
     prepaidBalanceCents: { type: Number, default: 0, min: 0 },
     stripeCustomerId: { type: String, default: '', select: false },

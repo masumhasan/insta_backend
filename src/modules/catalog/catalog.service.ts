@@ -14,6 +14,7 @@ import { assertInstallerRate } from './catalog.installerRates';
 import { cascadeRename } from './catalog.rename';
 import { assertPrintTemplate } from './catalog.printTemplates';
 import { assertPostType } from '../inventory/inventory.postTypes';
+import { packServiceArea, serviceAreaFields } from './catalog.serviceAreas';
 
 export class CatalogService {
   // Warehouses
@@ -306,6 +307,7 @@ export class CatalogService {
     // Services follow their Display Order (lower first) when set, otherwise newest first.
     const items = type === 'settings_service' ? found.sort(byDisplayOrder((i: any) => i.options?.displayOrder)) : found;
     const rows = items.map((i: any) => ({
+      ...(type === 'trip_charge' ? serviceAreaFields(i.options) : {}),
       createdAt: i.createdAt,
       id: i._id.toString(),
       type: i.type,
@@ -339,6 +341,7 @@ export class CatalogService {
       data.options = normaliseItemOptions(String(data.type || ''), data.options);
     }
     delete data.image;
+    if (data.type === 'trip_charge') packServiceArea(data);
     if (hasImageUpdate) {
       data.imageUrl = imageUrl;
       data.publicId = publicId || payload?.options?.publicId || '';
@@ -377,6 +380,7 @@ export class CatalogService {
       data.options = normaliseItemOptions(String(data.type || existing.type), data.options);
     }
     delete data.image;
+    if (existing.type === 'trip_charge') packServiceArea(data, existing.options as any);
     if (hasImageUpdate) {
       const nextPublicId = publicId || payload?.options?.publicId || '';
       data.imageUrl = imageUrl;

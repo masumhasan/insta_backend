@@ -73,7 +73,7 @@ export async function processQueueItem(id: string, payload: any, user?: any) {
     if (inv && status === RESTORED) {
       inv.available += qty;
       inv.total = inv.available + inv.installed;
-      inv.history = [invNote(`Queue restored (+${qty})`, 'In Stock', inv.location || 'Warehouse'), ...(inv.history || [])] as any;
+      inv.history = [invNote(`Queue restored (+${qty})${record.orderId ? ` from order #${record.orderId}` : ''}${record.recoveredFrom ? `, picked up at ${record.recoveredFrom}` : ''}`, 'In Stock', inv.location || 'Warehouse'), ...(inv.history || [])] as any;
       await inv.save();
       applied = { inventoryId: String(inv._id), available: qty };
     } else if (inv) {

@@ -25,15 +25,15 @@ import { refundOnCancel, recordCancel, syncCancelInvoice } from './order.cancel'
 import { priceOtherServices } from './order.otherServices';
 import { assertBillingAllowed } from './order.billing';
 import { withPullBarcodes } from './order.pullBarcodes';
-import { withChecklists } from './order.checklist';
+import { lockStaffNotes, withChecklists } from './order.checklist';
 import { withLatestChange } from './order.installs';
 import { linkedAgentIds } from '../user/user.links';
 import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
-import { assertStockAvailable } from '../inventory/inventory.reserve';
+import { assertStockAvailable, logOrderMove } from '../inventory/inventory.reserve';
 import { designStyleOf } from './order.customPrint';
 
 /** Money and payment fields: only staff may set or change them after an order exists. */
-const MONEY_FIELDS = ['totalAmount', 'price', 'subtotal', 'discountAmount', 'rushFee', 'taxAmount', 'paymentStatus', 'paymentMethod'];
+const MONEY_FIELDS = ['totalAmount', 'price', 'subtotal', 'discountAmount', 'rushFee', 'travelFee', 'taxAmount', 'paymentStatus', 'paymentMethod'];
 const REQUESTER_ROLES = ['Agent', 'Assistant', 'Team Lead'];
 
 export interface IGetOrdersQuery {
@@ -201,6 +201,7 @@ const formatOrder = (o: any) => ({
   subtotal: Number(o.subtotal) || 0,
   discountAmount: Number(o.discountAmount) || 0,
   rushFee: Number(o.rushFee) || 0,
+  travelFee: Number(o.travelFee) || 0,
   taxAmount: Number(o.taxAmount) || 0,
   totalAmount: Number(o.totalAmount) || Number(String(o.price || '').replace(/[^0-9.-]/g, '')) || 0,
   paymentMethod: o.paymentMethod || 'credit_card',
@@ -457,7 +458,7 @@ export class OrderService {
     const pullList = Array.isArray(payload.pullList)
       ? payload.pullList.map((item: any) => {
           assertNoBase64(item?.imageUrl || item?.image, 'pullList.imageUrl');
-          return item;
+          return isStaff(currentUser) ? item : { ...item, staffNote: '' };
         })
       : [];
 
@@ -559,6 +560,7 @@ export class OrderService {
       subtotal: priced ? priced.subtotal : payload.subtotal !== undefined ? Number(payload.subtotal) : numericTotal,
       discountAmount: priced ? priced.discountAmount : Number(payload.discountAmount) || 0,
       rushFee: priced ? priced.rushFee : Number(payload.rushFee) || 0,
+      travelFee: priced ? priced.travelFee : Number(payload.travelFee) || 0,
       taxAmount: priced ? priced.taxAmount : Number(payload.taxAmount) || 0,
       paymentMethod,
       // Customers cannot mark their own order paid. With Stripe on, card orders stay Unpaid until POST /payments/orders/:id/charge succeeds;
@@ -591,6 +593,7 @@ export class OrderService {
     });
     if (paidFromBalance) await recordOrderDeduction(prepaidAccountId, numericTotal, balanceAfterCents, order.orderNumber, currentUser?.name || 'Customer').catch(() => undefined);
 
+    await logOrderMove(order, 'Reserved', 'reserved for this order');
     await syncInstallFromRemoval(order);
     if (designApproval) await notifyDesignRequested(order, currentUser?.name);
 
@@ -682,7 +685,7 @@ export class OrderService {
       order.onsiteDuration = Number(payload.onsiteDuration);
     }
     if (payload.notes !== undefined) order.notes = String(payload.notes || '').trim();
-    if (Array.isArray(payload.pullList)) order.pullList = payload.pullList;
+    if (Array.isArray(payload.pullList)) order.pullList = isStaff(currentUser) ? payload.pullList : lockStaffNotes(payload.pullList, order.pullList as any[]);
     if (Array.isArray(payload.missingItems)) order.missingItems = payload.missingItems;
     if (payload.specifications && typeof payload.specifications === 'object') {
       order.specifications = { ...(order.specifications || {}), ...payload.specifications };
@@ -695,6 +698,10 @@ export class OrderService {
     await order.save();
     if (cancellation) await syncCancelInvoice(order);
     if (payload.status && payload.status !== prevStatus) await syncInstallFromRemoval(order);
+    if (payload.status && payload.status !== prevStatus) {
+      if (/^cancell?ed$/i.test(order.status)) { if (!/^(installed|removed|completed)$/i.test(String(prevStatus))) await logOrderMove(order, 'Released', 'order cancelled, back in available stock'); }
+      else if (/^(installed|completed)$/i.test(order.status)) await logOrderMove(order, 'In Field', `installed at ${order.address}`);
+    }
     // A finished field step earns the installer their per-service payout (Settings > Installer Charge).
     if (payload.status && payload.status !== prevStatus && ['Installed', 'Removed', 'Completed'].includes(order.status)) {
       const { recordTechnicianPayout } = await import('../invoice/technicianPayout.service');

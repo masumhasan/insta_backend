@@ -48,6 +48,12 @@ export class LeadService {
       for (const k of CRM_KEYS) if (body.crm[k] !== undefined) crm[k] = text(body.crm[k]).slice(0, 300);
       lead.set('crm', crm);
     }
+    // Edit or delete existing notes only (new ones come through addNote, which also tags teammates).
+    if (Array.isArray(body?.notes)) {
+      const byId = new Map((lead.toObject().notes || []).map((n: any) => [n.id, n]));
+      lead.notes = body.notes.filter((n: any) => byId.has(n?.id) && text(n?.text)).map((n: any) => ({ ...byId.get(n.id), text: text(n.text) }));
+      lead.contactNote = lead.notes[0]?.text || '';
+    }
     await lead.save();
     return shape(lead.toObject());
   }

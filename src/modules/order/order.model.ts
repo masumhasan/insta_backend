@@ -50,6 +50,7 @@ export interface IOrderDocument extends Document {
   subtotal?: number;
   discountAmount?: number;
   rushFee?: number;
+  travelFee?: number;
   taxAmount?: number;
   totalAmount?: number;
   appointmentTime?: string;
@@ -105,6 +106,8 @@ export interface IOrderDocument extends Document {
     groupImage?: string;
     groupNote?: string;
     note?: string;
+    /** Written by the Sign Company only (kept by order.checklist.ts lockStaffNotes); shown read-only to the installer and warehouse. */
+    staffNote?: string;
     condition?: string;
     cost?: number;
     unitCode?: string;
@@ -171,8 +174,8 @@ const orderSchema = new Schema<IOrderDocument>(
     type: { type: String, required: true, default: 'Installation' },
     address: { type: String, required: true },
     agent: { type: String, required: true },
-    agentId: { type: String },
-    parentAgentId: { type: String },
+    agentId: { type: String, index: true },
+    parentAgentId: { type: String, index: true },
     orderDate: { type: String, default: () => new Date().toLocaleDateString('en-GB') },
     dueDate: { type: String, default: 'Standard' },
     price: { type: String, default: '$150.00' },
@@ -183,6 +186,7 @@ const orderSchema = new Schema<IOrderDocument>(
     subtotal: { type: Number, default: 0 },
     discountAmount: { type: Number, default: 0 },
     rushFee: { type: Number, default: 0 },
+    travelFee: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     totalAmount: { type: Number, default: 0 },
     appointmentTime: { type: String, default: '' },
@@ -225,6 +229,7 @@ const orderSchema = new Schema<IOrderDocument>(
         groupImage: { type: String, default: '' },
         groupNote: { type: String, default: '' },
         note: { type: String, default: '' },
+        staffNote: { type: String, default: '' },
         condition: { type: String, default: '' },
         cost: { type: Number, default: 0 },
         unitCode: { type: String, default: '' },

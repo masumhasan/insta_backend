@@ -18,6 +18,7 @@ import {
   scanPullItem,
   getPricing,
   previewCoupon,
+  previewTravelFee,
 } from './order.controller';
 import { uploadImage } from '../../middlewares/upload.middleware';
 import { authenticate } from '../../middlewares/auth.middleware';
@@ -41,6 +42,7 @@ router.get('/', getOrders);
 router.get('/route-plan', authorizeRoles(...STAFF_ROLES, 'Installer', 'Photographer'), getRoutePlan);
 router.get('/pricing', getPricing);
 router.get('/coupon-preview', previewCoupon);
+router.get('/travel-fee', previewTravelFee);
 router.get('/address-check', authorizeRoles(...STAFF_ROLES), checkAddress);
 // Photo tags are shared by every portal; the field roles that upload photos can add new ones.
 const photoRoles = authorizeRoles('Admin', 'Sign company', 'Installer', 'Photographer', 'Office Manager');

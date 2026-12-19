@@ -65,3 +65,33 @@ export async function assertStockAvailable(order: Orderish, exceptOrderId?: stri
     throw new AppError(free > 0 ? `Not enough "${it.product}" in stock: you asked for ${want} but only ${free} ${free === 1 ? 'is' : 'are'} left (${detail}).` : `"${it.product}" has none left to order (${detail}).`, 409);
   }
 }
+
+/**
+ * Every move an order makes with an item goes into that item's history (newest first), with the order number and the property
+ * address, so the warehouse can see where any item is: Reserved when the order is placed, Released when it is cancelled or
+ * deleted, In Field once installed. Never blocks the order: a failed history write is only logged.
+ */
+export async function logOrderMove(order: any, status: 'Reserved' | 'Released' | 'In Field', what: string): Promise<void> {
+  try {
+    const lines = stockLinesOf(order);
+    if (!lines.size) return;
+    const now = new Date();
+    await Inventory.bulkWrite(
+      [...lines].map(([id, qty]) => ({
+        updateOne: {
+          filter: { _id: id },
+          update: {
+            $push: {
+              history: {
+                $each: [{ id: `hist-${now.getTime()}-${order.orderNumber}`, date: now.toISOString().split('T')[0], status, address: String(order.address || ''), installer: String(order.installerName || ''), agent: String(order.agent || ''), notes: `Order #${order.orderNumber} (${order.type}): ${what}${qty > 1 ? ` (x${qty})` : ''}` }],
+                $position: 0,
+              },
+            },
+          },
+        },
+      }))
+    );
+  } catch (e) {
+    console.error('Could not write the item history for order', order?.orderNumber, e);
+  }
+}

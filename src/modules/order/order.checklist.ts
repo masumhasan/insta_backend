@@ -114,7 +114,7 @@ function changeRows(order: Orderish, rows: Row[]): Row[] {
 
 /**
  * Media Services: every chosen package / service is its own card (its picture, then the features it includes). The additional
- * (a la carte) services and add-ons the customer picked are a separate "Add-On Services" card without a picture.
+ * (a la carte) services and add-ons the customer picked are a separate "Add-On Services" card with its own picture.
  */
 async function mediaRows(specs: any): Promise<Row[]> {
   const m = specs?.media || {};
@@ -134,7 +134,12 @@ async function mediaRows(specs: any): Promise<Row[]> {
   (pkgs as any[]).forEach((p) => main(String(p._id), p.title, (p.features || []).map((f: any) => String(typeof f === 'string' ? f : f?.name || '')).filter(Boolean), p.imageUrl || '', 'Media package'));
   (svcs as any[]).forEach((s) => main(String(s._id), s.name, Array.isArray(s.options?.features) ? s.options.features.map(String).filter(Boolean) : [], s.imageUrl || '', 'Media service'));
   const picked = new Set([m.packageId, ...(m.serviceIds || [])].map(String));
-  lines.filter((l) => !picked.has(String(l.id))).forEach((l) => out.push(base(`media-extra-${l.id}`, String(l.name), { kind: 'addon', group: 'Add-On Services', groupNote: 'Selected by Agent' })));
+  const extras = lines.filter((l) => !picked.has(String(l.id)));
+  // Each add-on shows its own catalog picture.
+  const extraIds = extras.map((l) => l.id).filter((x) => mongoose.isValidObjectId(x));
+  const [extraSvcs, extraPkgs] = extraIds.length ? await Promise.all([ServiceItem.find({ _id: { $in: extraIds } }).select('imageUrl').lean(), Package.find({ _id: { $in: extraIds } }).select('imageUrl').lean()]) : [[], []];
+  const imageOf = new Map([...(extraSvcs as any[]), ...(extraPkgs as any[])].map((d) => [String(d._id), String(d.imageUrl || '')]));
+  extras.forEach((l) => out.push(base(`media-extra-${l.id}`, String(l.name), { kind: 'addon', group: 'Add-On Services', groupNote: 'Selected by Agent', imageUrl: imageOf.get(String(l.id)) || '' })));
   // A selection that no longer exists in the catalog still gets its saved lines.
   if (!out.length) lines.forEach((l) => out.push(base(`media-extra-${l.id}`, String(l.name), { kind: 'service', group: 'Media Services' })));
   return out;
@@ -177,7 +182,7 @@ const completedChanges = (installId: string) =>
 async function removalRows(order: Orderish): Promise<Row[] | null> {
   const id = order.specifications?.existingOrderId;
   if (!id || !mongoose.isValidObjectId(id)) return null;
-  const install: any = await Order.findById(id).select('pullList').lean();
+  const install: any = await Order.findById(id).select('pullList specifications.addons').lean();
   const original: Row[] = Array.isArray(install?.pullList) ? install.pullList.filter((r: Row) => !['service', 'addon', 'change'].includes(r.kind)) : [];
   if (!original.length) return null;
   // The installer finds what is on the property now: the original install with its completed change orders applied.
@@ -211,7 +216,9 @@ async function removalRows(order: Orderish): Promise<Row[] | null> {
       }
     } else out.push(base(`rm-${r.id}`, String(r.product), { ...common, kind: 'item', unitCode: code }));
   }
-  return out;
+  // Add-ons bought on the original install (brochure box, shoe covers, ...) get their own section to recover.
+  const addons = addonRows(install?.specifications?.addons).map((a) => ({ ...a, id: `rm-${a.id}`, group: 'Add-Ons', groupNote: 'Added on the original order', condition: 'reusable' }));
+  return [...out, ...addons];
 }
 
 /** The checklist rows for an order, or null when its type keeps the rows saved by the order form. */
@@ -250,3 +257,9 @@ export async function withChecklists<T extends Orderish>(orders: T[]): Promise<T
     })
   );
 }
+
+/** Only staff write a line's `staffNote`: for everyone else it is reset to what is already saved on the order (nothing for a new order). */
+export const lockStaffNotes = (incoming: any[], previous: any[] = []) => {
+  const saved = new Map(previous.map((r: any) => [String(r?.id), String(r?.staffNote || '')]));
+  return incoming.map((r: any) => ({ ...r, staffNote: saved.get(String(r?.id)) || '' }));
+};
