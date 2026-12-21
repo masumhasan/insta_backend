@@ -84,7 +84,7 @@ export const removePhoto = asyncHandler(async (req: Request, res: Response) => {
   const id = req.params.id as string;
   const publicId = (req.body?.publicId as string) || (req.query?.publicId as string);
   const imageUrl = (req.body?.imageUrl as string) || (req.query?.imageUrl as string);
-  const result = await OrderService.removePhoto(id, { publicId, imageUrl });
+  const result = await OrderService.removePhoto(id, { publicId, imageUrl }, (req as any).user);
   return ApiResponse.success(res, 200, 'Photo removed successfully', result);
 });
 

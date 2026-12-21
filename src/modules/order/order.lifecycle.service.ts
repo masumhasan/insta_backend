@@ -9,7 +9,7 @@ import { isOrderVisibleToUser } from './order.service';
 import { withPullBarcodes } from './order.pullBarcodes';
 import { withChecklists } from './order.checklist';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
-import { isFieldUser } from './order.workflow';
+import { isFieldUser, isOriginalRow, tidyChangeRow } from './order.workflow';
 import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
 
 const findOrderOrThrow = async (id: string) => {
@@ -21,7 +21,7 @@ const findOrderOrThrow = async (id: string) => {
 };
 
 /** Pull-list tick of a row. `checked` is the on-site checklist; older rows have no `pulled` and count as pulled when checked. */
-const isPulled = (i: any) => i.pulled ?? !!i.checked;
+const isPulled = (i: any) => isOriginalRow(i) || (i.pulled ?? !!i.checked); // a Sign Change's original pieces are for reference only
 /** Items flagged missing on the pull list. The checklist's own "Hardware: ..." / "Unit: ..." entries are about the job site and do not undo the pull. */
 const pullMissing = (items: unknown) => (Array.isArray(items) ? items : []).filter((m) => !/^(Hardware|Unit): /.test(String(m)));
 /** The checklist ticks of a row (itself and its hardware), to see whether a save touches the checklist. A row that is not saved yet counts as unticked. */
@@ -216,11 +216,14 @@ export class OrderLifecycleService {
       const now = new Date().toISOString();
       order.pullList = payload.pullList.map((raw: any) => {
         const prev: any = before.get(raw.id);
+        // An item the technician added on site is a New Item until the warehouse approves it: its line can never be changed to another condition.
+        const returnId = String(raw.returnId ?? prev?.returnId ?? '').slice(0, 40);
+        const newItem = !!returnId || /^new-\d+$/.test(String(raw.id));
         const checked = !!raw.checked;
         const justChecked = checked && !prev?.checked;
-        const pulled = raw.pulled !== undefined ? !!raw.pulled : prev ? isPulled(prev) : raw.condition === 'new_item';
+        const pulled = raw.pulled !== undefined ? !!raw.pulled : prev ? isPulled(prev) : newItem;
         const justPulled = pulled && !(prev && isPulled(prev));
-        return {
+        return tidyChangeRow({
           id: raw.id,
           product: raw.product,
           itemId: raw.itemId ?? prev?.itemId ?? '',
@@ -249,7 +252,8 @@ export class OrderLifecycleService {
           groupNote: String(raw.groupNote ?? prev?.groupNote ?? '').slice(0, 300),
           note: String(raw.note ?? prev?.note ?? '').slice(0, 300),
           staffNote: String(isStaff(user) ? raw.staffNote ?? prev?.staffNote ?? '' : prev?.staffNote ?? '').slice(0, 300),
-          condition: String(raw.condition ?? prev?.condition ?? '').slice(0, 20),
+          condition: newItem ? 'new_item' : String(raw.condition ?? prev?.condition ?? '').slice(0, 20),
+          returnId,
           cost: Math.max(0, Number(raw.cost ?? prev?.cost) || 0),
           unitCode: String(raw.unitCode ?? prev?.unitCode ?? '').slice(0, 60),
           checked,
@@ -258,9 +262,9 @@ export class OrderLifecycleService {
           pulled,
           pulledAt: pulled ? (justPulled ? now : prev?.pulledAt || prev?.checkedAt || now) : '',
           pulledBy: pulled ? (justPulled ? user?.name || '' : prev?.pulledBy || prev?.checkedBy || '') : '',
-        };
+        });
       }) as any;
-      if (isFieldUser(user) && !order.pullReadyAt && (order.pullList as any[]).some((i) => checklistSig(i) !== checklistSig(before.get(i.id)))) {
+      if (isFieldUser(user) && !order.pullReadyAt && (order.pullList as any[]).some((i) => !isOriginalRow(i) && checklistSig(i) !== checklistSig(before.get(i.id)))) {
         throw new AppError('Mark the pull list Ready for Transit before starting the checklist.', 409);
       }
     }

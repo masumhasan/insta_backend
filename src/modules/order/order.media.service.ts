@@ -11,6 +11,7 @@ import { fieldPhotos, normalizePhotos } from './order.photos';
 import { fieldLastDay, fieldDayStart, inFieldWindow } from './order.query';
 import { getReschedulePolicy } from './order.reschedulePolicy';
 import { withChecklists } from './order.checklist';
+import { isFieldUser, nextStatuses } from './order.workflow';
 
 export { normalizePhotos };
 
@@ -54,7 +55,7 @@ export class OrderMediaService {
     return { id: order.orderNumber, _id: order._id.toString(), photos: fieldPhotos(order) };
   }
 
-  static async removePhoto(id: string, target: { publicId?: string; imageUrl?: string }) {
+  static async removePhoto(id: string, target: { publicId?: string; imageUrl?: string }, currentUser?: any) {
     const order = await Order.findOne({
       $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { orderNumber: id }],
     });
@@ -64,6 +65,14 @@ export class OrderMediaService {
     const removed = existingPhotos.find(
       (p) => (target.publicId && p.publicId === target.publicId) || (target.imageUrl && p.imageUrl === target.imageUrl)
     );
+
+    // A technician can only take back their own photo, and only while the order is still open to them (not on finished orders).
+    if (isFieldUser(currentUser)) {
+      if (!nextStatuses(order, currentUser).length) throw new AppError('Photos on a finished order cannot be deleted.', 403);
+      if (!removed || (removed as any).source === 'order' || String((removed as any).uploadedBy || '').trim() !== String(currentUser?.name || '').trim()) {
+        throw new AppError('You can only delete photos you uploaded yourself.', 403);
+      }
+    }
 
     if (removed?.publicId) {
       await CloudinaryService.deleteAsset(removed.publicId);
@@ -90,27 +99,24 @@ export class OrderMediaService {
       Warehouse.find().sort({ createdAt: 1 }).lean(),
     ]);
 
-    const orderFilter: any = { status: { $nin: ['Completed', 'Cancelled'] } };
+    // Orders finished today stay on the route (shown green) so the day's progress is visible; Cancelled never.
+    const { timezone } = await getReschedulePolicy();
+    const orderFilter: any = {
+      $and: [{ $or: [{ status: { $nin: ['Completed', 'Cancelled'] } }, { status: 'Completed', updatedAt: { $gte: fieldDayStart(timezone) } }] }],
+    };
     if (isField) {
-      orderFilter.$or = [
-        { installerEmail: currentUser.email?.toLowerCase() },
-        { installerId: currentUser._id?.toString() },
-      ];
+      orderFilter.$and.push({ $or: [{ installerEmail: currentUser.email?.toLowerCase() }, { installerId: currentUser._id?.toString() }] });
     } else if (installer && installer !== 'all') {
-      orderFilter.$or = [
-        { installerEmail: installer.toLowerCase() },
-        { installerName: { $regex: installer, $options: 'i' } },
-      ];
+      orderFilter.$and.push({ $or: [{ installerEmail: installer.toLowerCase() }, { installerName: { $regex: installer, $options: 'i' } }] });
     }
 
     let orders = await Order.find(orderFilter).sort({ createdAt: 1 }).lean();
     if (isField) {
-      const { timezone } = await getReschedulePolicy();
       const lastDay = fieldLastDay(timezone);
       const dayStart = fieldDayStart(timezone);
       orders = orders.filter((o: any) => inFieldWindow(o, lastDay, dayStart));
       // The day starts with the pull list: every order still to do has to be Ready for Transit before the route opens.
-      const open = (await withChecklists(orders as any[])).filter((o: any) => o.pullList?.length && !o.pullReadyAt && !['Installed', 'Removed', 'On Hold', 'Delayed by Weather'].includes(o.status));
+      const open = (await withChecklists(orders as any[])).filter((o: any) => o.pullList?.length && !o.pullReadyAt && !['Installed', 'Removed', 'Completed', 'On Hold', 'Delayed by Weather'].includes(o.status));
       if (open.length) throw new AppError(`Finish the pull list and mark it Ready for Transit before viewing your route (${open.map((o: any) => o.orderNumber).join(', ')}).`, 409);
     }
     const orderedWarehouses = query.warehouseId

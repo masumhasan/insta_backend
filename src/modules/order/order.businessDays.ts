@@ -59,3 +59,25 @@ export async function assertPrintLeadTime(dueDate: unknown): Promise<void> {
     throw new AppError(`Printed signs need extra production time. The soonest due date is ${m}/${d}/${y}.`, 400);
   }
 }
+
+/**
+ * Customer rules for printed pieces: the sign company cannot rush or ASAP a designed / uploaded Rider or Main Panel ordered with a
+ * New Sign Installation (`printJob` false); a stand-alone print job may be Rush (paid), never ASAP (it would skip the lead time).
+ * While a lead time is set, the customer must also have confirmed they understand it (`specifications.printLeadAck`).
+ */
+export async function assertPrintTurnaround(payload: any, printJob: boolean): Promise<void> {
+  const due = String(payload.dueDate || '').toLowerCase();
+  const rush = due === 'rush' || Number(payload.rushFee) > 0;
+  if (due === 'asap' || (rush && !printJob)) {
+    throw new AppError(
+      printJob
+        ? 'ASAP is not available for printed signs. Choose a due date or Rush.'
+        : 'Rush and ASAP are not available when the order includes a designed or uploaded Rider or Main Panel. Please choose a due date.',
+      400,
+    );
+  }
+  const ack = payload.specifications?.printLeadAck;
+  if ((await earliestPrintDate()) && ack !== true && ack !== 'true') {
+    throw new AppError('Please confirm that you understand the turnaround time and the earliest due date.', 400);
+  }
+}

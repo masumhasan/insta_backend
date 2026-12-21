@@ -37,6 +37,9 @@ export class CatalogService {
       filter.category = new RegExp(`^${escapedCategory}$`, 'i');
     }
 
+    const signType = typeof query.signType === 'string' ? query.signType.trim() : '';
+    if (signType && signType.toLowerCase() !== 'all') filter.signTypes = signType; // materials ticked for this sign type
+
     const rawSearch = typeof query.search === 'string'
       ? query.search
       : typeof query.searchTerm === 'string'
@@ -54,14 +57,15 @@ export class CatalogService {
 
     const [total, materials] = await Promise.all([
       Material.countDocuments(filter),
-      Material.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      Material.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
     ]);
 
     const formatted = materials.map((m: any) => ({
       id: m._id.toString(),
       name: m.name,
       price: m.price,
-      category: m.category,
+      category: m.category || '',
+      signTypes: Array.isArray(m.signTypes) ? m.signTypes : [],
       vendorName: m.vendorName || '',
       purchaseDate: m.purchaseDate || '',
       receivedDate: m.receivedDate || '',
@@ -71,15 +75,32 @@ export class CatalogService {
     return { materials: formatted, meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 } };
   }
 
+  /** Sign types of a material: trimmed, unique, and each must be an existing Sign Type (Printing > Sign Type). */
+  private static async cleanSignTypes(raw: unknown): Promise<string[]> {
+    const names = [...new Set((Array.isArray(raw) ? raw : []).map((x) => String(x ?? '').trim()).filter(Boolean))];
+    if (!names.length) return [];
+    const known = new Set((await ServiceItem.find({ type: 'sign_type' }).select('name').lean()).map((t: any) => String(t.name)));
+    const bad = names.find((n) => !known.has(n));
+    if (bad) throw new AppError(`Unknown sign type "${bad}".`, 400);
+    return names;
+  }
+
+  private static materialOut(m: any) {
+    return { id: m._id.toString(), name: m.name, price: m.price, category: m.category || '', signTypes: m.signTypes || [] };
+  }
+
   static async createMaterial(payload: any) {
-    const m = await Material.create(payload);
-    return { id: m._id.toString(), name: m.name, price: m.price, category: m.category };
+    const data = { ...payload };
+    if (data.signTypes !== undefined) data.signTypes = await CatalogService.cleanSignTypes(data.signTypes);
+    return CatalogService.materialOut(await Material.create(data));
   }
 
   static async updateMaterial(id: string, payload: any) {
-    const m = await Material.findByIdAndUpdate(id, payload, { new: true });
+    const data = { ...payload };
+    if (data.signTypes !== undefined) data.signTypes = await CatalogService.cleanSignTypes(data.signTypes);
+    const m = await Material.findByIdAndUpdate(id, data, { new: true });
     if (!m) throw new AppError('Material not found.', 404);
-    return { id: m._id.toString(), name: m.name, price: m.price, category: m.category };
+    return CatalogService.materialOut(m);
   }
 
   static async deleteMaterial(id: string) {

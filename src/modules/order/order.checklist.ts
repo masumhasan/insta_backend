@@ -5,6 +5,7 @@ import { Package } from '../catalog/package.model';
 import { postTypeLayouts } from '../inventory/inventory.postTypes';
 import { layoutOfPost } from '../inventory/inventory.plyRules';
 import { Order } from './order.model';
+import { ORIGINAL_GROUP, NEW_GROUP, tidyChangeRow } from './order.workflow';
 
 /**
  * The Checklist tab (order.pullList) of an order, built from what the customer ordered so the technician can tick every duty:
@@ -94,8 +95,8 @@ function otherRows(specs: any): Row[] {
 function changeRows(order: Orderish, rows: Row[]): Row[] {
   const s = order.specifications || {};
   // Two cards, never mixed: what is on the sign now ("Original install", with the condition of what comes off) and what the installer brings.
-  const original = (r: Row): Row => ({ ...r, kind: 'change', condition: 'reusable', group: 'Original install (being replaced)', groupNote: 'What is on the property now' });
-  const added = (r: Row): Row => ({ ...r, kind: 'change', group: 'New / replacement items', groupNote: 'What the installer brings' });
+  const original = (r: Row): Row => ({ ...r, kind: 'change', condition: 'reusable', group: ORIGINAL_GROUP, checked: true });
+  const added = (r: Row): Row => ({ ...r, kind: 'change', group: NEW_GROUP });
   const oldRows: Row[] = [];
   const newRows: Row[] = rows.map((r) => added(base(String(r.id), String(r.product || 'Item'), { note: String(r.instruction || ''), itemId: r.itemId || '', owner: r.owner || '', imageUrl: r.imageUrl || '', checked: !!r.checked, checkedAt: r.checkedAt || '', checkedBy: r.checkedBy || '' })));
   // The pieces of the original install the customer marked "to change" in the Sign Visualizer.
@@ -248,12 +249,12 @@ export async function withChecklists<T extends Orderish>(orders: T[]): Promise<T
   return Promise.all(
     orders.map(async (o) => {
       const stored: Row[] = Array.isArray(o.pullList) ? o.pullList : [];
-      if (stored.some((r) => r.kind)) return o;
+      if (stored.some((r) => r.kind)) return o.type === 'Sign Change' ? { ...o, pullList: stored.map(tidyChangeRow) } : o;
       const rows = await derive(o).catch(() => null);
       if (!rows) return o;
       // Legacy rows keep their tick: a ticked form row ticks every line made from it.
       const prev = new Map(stored.map((r) => [String(r.id), r]));
-      return { ...o, pullList: rows.map((r) => { const p = prev.get(r.id) || prev.get(String(r.id).replace(/-\d+$/, '')); return p?.checked ? { ...r, checked: true, checkedAt: p.checkedAt || '', checkedBy: p.checkedBy || '' } : r; }) } as T;
+      return { ...o, pullList: rows.map((r) => { const p = prev.get(r.id) || prev.get(String(r.id).replace(/-\d+$/, '')); return tidyChangeRow(p?.checked ? { ...r, checked: true, checkedAt: p.checkedAt || '', checkedBy: p.checkedBy || '' } : r); }) } as T;
     })
   );
 }

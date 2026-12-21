@@ -6,18 +6,22 @@ import { autoDiscountFor } from './order.discounts';
 import { User } from '../auth/user.model';
 import { travelFeeForAddress } from './order.travel';
 
-/** Business rates. Stored in the `pricing` app setting (editable by staff); these are only the starting values. */
-export type PricingConfig = { rushFee: number; creditCardFeePct: number; taxRatePct: number };
+/** Business rates. The Rush fee comes from Settings > Invoicing (`invoicing_settings`); the `pricing` app setting only supplies the starting values. */
+export type PricingConfig = { rushFee: number; creditCardFeePct: number; taxRatePct: number; rushPolicyNote?: string };
 export const DEFAULT_PRICING: PricingConfig = { rushFee: 25, creditCardFeePct: 3, taxRatePct: 8.25 };
 
 export async function getPricingConfig(): Promise<PricingConfig> {
-  const doc: any = await AppSetting.findOne({ key: 'pricing' }).lean();
+  const [doc, inv]: any[] = await Promise.all([AppSetting.findOne({ key: 'pricing' }).lean(), AppSetting.findOne({ key: 'invoicing_settings' }).lean()]);
   const v = doc?.value || {};
-  const num = (x: unknown, d: number) => (Number.isFinite(Number(x)) && Number(x) >= 0 ? Number(x) : d);
+  const r = inv?.value || {};
+  const num = (x: unknown, d: number) => (Number.isFinite(Number(x)) && Number(x) >= 0 && String(x ?? '').trim() !== '' ? Number(x) : d);
+  // shortcut: only a flat Rush amount is applied; a "percentage" Rush type in the settings is ignored, add it here and in computeTotals if it is needed.
+  const rushFee = r.rushFeeCalculationType === 'percentage' ? num(v.rushFee, DEFAULT_PRICING.rushFee) : num(r.defaultRushFeeAmount, num(v.rushFee, DEFAULT_PRICING.rushFee));
   return {
-    rushFee: num(v.rushFee, DEFAULT_PRICING.rushFee),
+    rushFee,
     creditCardFeePct: num(v.creditCardFeePct, DEFAULT_PRICING.creditCardFeePct),
     taxRatePct: num(v.taxRatePct, DEFAULT_PRICING.taxRatePct),
+    rushPolicyNote: String(r.rushPolicyNote || '').trim(),
   };
 }
 

@@ -38,7 +38,7 @@ export type CustomDesign = {
 
 export type PrintCatalog = {
   sizes: { name: string; price: number; category: string }[];
-  materials: { name: string; price: number; category: string }[];
+  materials: { name: string; price: number; category: string; signTypes: string[] }[];
   options: { id: string; name: string; price: number; appliesTo: string[] }[];
 };
 
@@ -63,6 +63,13 @@ export function designStyleOf(raw: any) {
 const CLOUDINARY = /^https:\/\/res\.cloudinary\.com\/[^\s]+$/i;
 const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
+/**
+ * A material tied to sign types (Printing > Materials) is offered for a rider only if one of them is a rider type, for a main panel
+ * only if one is not. A material with no sign type is an old one: offered for every piece (legacy Sign Post ones never).
+ */
+export const materialFitsPiece = (m: { category: string; signTypes: string[] }, rider: boolean) =>
+  m.signTypes.length ? m.signTypes.some((t) => /rider/i.test(t) === rider) : !/post/i.test(m.category);
+
 export const isCustomSlot = (v: any) => v?.custom === true || v?.custom === 'true';
 
 export async function loadPrintCatalog(): Promise<PrintCatalog> {
@@ -73,7 +80,7 @@ export async function loadPrintCatalog(): Promise<PrintCatalog> {
   ]);
   return {
     sizes: sizes.map((s: any) => ({ name: String(s.name || ''), price: Number(s.price) || 0, category: String(s.category || '') })),
-    materials: materials.map((m: any) => ({ name: String(m.name || ''), price: Number(m.price) || 0, category: String(m.category || '') })),
+    materials: materials.map((m: any) => ({ name: String(m.name || ''), price: Number(m.price) || 0, category: String(m.category || ''), signTypes: Array.isArray(m.signTypes) ? m.signTypes.map(String) : [] })),
     options,
   };
 }
@@ -95,9 +102,7 @@ export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog
   if (source === 'designer' && d.templateId && !template) throw new AppError(`${label}: the design template is not available.`, 400);
   const image = cloudinaryUrl(v?.image || d.imageUrl, `${label} image`);
   const material = text(d.material, 80);
-  // Materials follow the piece: Rider Panel for riders, Main Panel for panels, plus the generic Printing ones (Sign Post never).
-  const fits = (c: string) => !/post/i.test(c) && (/print/i.test(c) || /rider/i.test(c) === rider);
-  if (material && !catalog.materials.some((m) => m.name.toLowerCase() === material.toLowerCase() && fits(m.category))) throw new AppError(`${label}: unknown material "${material}".`, 400);
+  if (material && !catalog.materials.some((m) => m.name.toLowerCase() === material.toLowerCase() && materialFitsPiece(m, rider))) throw new AppError(`${label}: unknown material "${material}".`, 400);
   const optionIds = [...new Set([...(Array.isArray(d.optionIds) ? d.optionIds : []), d.optionId].map((x) => text(x, 40)).filter(Boolean))].slice(0, 20);
   const picked = optionIds.map((id) => catalog.options.find((o) => o.id === id && o.appliesTo.includes(rider ? 'rider' : 'sign')));
   if (picked.some((o) => !o)) throw new AppError(`${label}: a selected print option is not available.`, 400);

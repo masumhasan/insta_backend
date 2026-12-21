@@ -10,7 +10,8 @@ const text = (v: unknown) => String(v ?? '').trim();
  * Turns one CSV row into the payload `createInventoryItem` takes. Columns (the downloadable template lists them all):
  * product, itemType, size, ownerType (Agent | Office | Sign company), ownerEmail, postType ("Hanging Post|Slider Post"),
  * available, installed, unitPrice, rentalPrice, installPrice, removalPrice, swapPrice, replacementCost, location, office,
- * barcode, color, material, notes. Older files with name / type / qty / agent still work.
+ * barcode, color, material, notes, riderSlots, imageUrl (required: every new item needs a photo, as an https link).
+ * Older files with name / type / qty / agent still work.
  */
 const rowPayload = async (r: any) => {
   const ownerType = text(r.ownerType) || 'Sign company';
@@ -23,7 +24,11 @@ const rowPayload = async (r: any) => {
     ownerId = String(user._id);
   }
   const text2 = (key: string, ...alts: string[]) => [key, ...alts].map((k) => text(r[k])).find(Boolean) || '';
+  // Same rule as adding an item by hand: no photo, no item.
+  const imageUrl = text2('imageUrl', 'image', 'photo');
+  if (!/^https:\/\/\S+$/i.test(imageUrl)) throw new AppError('Add a photo link in the imageUrl column (an https image link)', 400);
   const payload: Record<string, any> = {
+    imageUrl,
     product: text2('product', 'name'),
     itemType: canonicalItemType(text2('itemType', 'type') || 'Sign Post'),
     size: text2('size') || 'Standard',

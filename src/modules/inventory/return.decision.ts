@@ -1,5 +1,6 @@
 import { ReturnRecord } from './return.model';
 import { Inventory } from './inventory.model';
+import { Order } from '../order/order.model';
 import { AppError } from '../../utils/apiError';
 
 const OID = /^[0-9a-fA-F]{24}$/;
@@ -72,7 +73,13 @@ export async function processQueueItem(id: string, payload: any, user?: any) {
   if (status === RESTORED || (status === 'Processed' && record.queueType === 'new_item')) {
     const inv = linkId ? await Inventory.findById(linkId) : null;
     if (!inv && record.queueType === 'new_item') throw new AppError('Add this new item to inventory first ("Add New Inventory Item").', 400);
-    if (inv && status === RESTORED) {
+    // A removal that was finished already put its reusable items back in stock (inventory.cycle.ts): a return logged for the same order must not add them twice.
+    const auto = inv && status === RESTORED && record.orderId ? await Order.findOneAndUpdate({ orderNumber: record.orderId, [`specifications.stockCycle.returned.${inv._id}`]: { $gte: qty } }, { $inc: { [`specifications.stockCycle.returned.${inv._id}`]: -qty } }) : null;
+    if (inv && status === RESTORED && auto) {
+      applied = { inventoryId: String(inv._id), available: 0 };
+      inv.history = [invNote(`Return of ${qty} from order ${record.orderId} confirmed; it was already back in stock when the removal was finished.`, 'In Stock', inv.location || 'Warehouse'), ...(inv.history || [])] as any;
+      await inv.save();
+    } else if (inv && status === RESTORED) {
       inv.available += qty;
       inv.total = inv.available + inv.installed;
       inv.history = [invNote(`Queue restored (+${qty})${record.orderId ? ` from order #${record.orderId}` : ''}${record.recoveredFrom ? `, picked up at ${record.recoveredFrom}` : ''}`, 'In Stock', inv.location || 'Warehouse'), ...(inv.history || [])] as any;

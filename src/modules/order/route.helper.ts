@@ -9,6 +9,8 @@ export interface RouteWaypoint {
   type: 'warehouse' | 'stop';
   orderType?: string;
   status?: string;
+  /** installed, removed or completed */
+  isDone?: boolean;
   dueDate?: string;
   installerName?: string;
   installerEmail?: string;
@@ -113,6 +115,7 @@ export function optimizeRouteWaypoints(params: {
       type: 'stop' as const,
       orderType: o.type || 'Installation',
       status: o.status || 'Pending',
+      isDone: /^(installed|removed|completed)$/i.test(String(o.status || '')),
       dueDate: o.dueDate || 'Standard',
       installerName: o.installerName || 'Unassigned',
       installerEmail: o.installerEmail || '',
@@ -178,6 +181,7 @@ export function optimizeRouteWaypoints(params: {
       type: 'stop',
       orderType: stop.orderType,
       status: stop.status,
+      isDone: stop.isDone,
       dueDate: stop.dueDate,
       installerName: stop.installerName,
       installerEmail: stop.installerEmail,

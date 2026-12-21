@@ -16,7 +16,7 @@ import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignA
 import { Coupon } from '../catalog/coupon.model';
 import { assertDueDate, canRescheduleFor, completedAtOf, computeDaysInField } from './order.dates';
 import { getReschedulePolicy } from './order.reschedulePolicy';
-import { assertBusinessDay, assertPrintLeadTime } from './order.businessDays';
+import { assertBusinessDay, assertPrintLeadTime, assertPrintTurnaround } from './order.businessDays';
 import { renewalsForOrder } from './order.renewal';
 import { listOrders, fieldVisibleClause, fieldLastDay, fieldDayStart } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
@@ -30,6 +30,7 @@ import { withLatestChange } from './order.installs';
 import { linkedAgentIds } from '../user/user.links';
 import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
 import { assertStockAvailable, logOrderMove } from '../inventory/inventory.reserve';
+import { runStockCycle } from '../inventory/inventory.cycle';
 import { designStyleOf } from './order.customPrint';
 
 /** Money and payment fields: only staff may set or change them after an order exists. */
@@ -489,7 +490,11 @@ export class OrderService {
       if (!staffOrder) payload.subtotal = other.subtotal;
     }
     // Printed pieces take the sign company's print lead time: no due date inside it (customers only).
-    if (!staffOrder && ((TYPE_ALIASES[payload.type] || payload.type) === 'Sign Printing' || hasCustomItems(payload.specifications))) await assertPrintLeadTime(payload.dueDate);
+    const printJob = (TYPE_ALIASES[payload.type] || payload.type) === 'Sign Printing';
+    if (!staffOrder && (printJob || hasCustomItems(payload.specifications))) {
+      await assertPrintLeadTime(payload.dueDate);
+      await assertPrintTurnaround(payload, printJob);
+    }
     // Customer orders are priced on the server (fees, tax and coupon come from settings and the coupon table).
     // Staff may enter a custom total, but it must still be present and valid.
     const priced = staffOrder ? null : await priceCustomerOrder(payload, paymentMethod, TYPE_ALIASES[payload.type] || payload.type || 'Installation', { user: currentUser, specs: payload.specifications });
@@ -702,7 +707,7 @@ export class OrderService {
     if (payload.status && payload.status !== prevStatus) await syncInstallFromRemoval(order);
     if (payload.status && payload.status !== prevStatus) {
       if (/^cancell?ed$/i.test(order.status)) { if (!/^(installed|removed|completed)$/i.test(String(prevStatus))) await logOrderMove(order, 'Released', 'order cancelled, back in available stock'); }
-      else if (/^(installed|completed)$/i.test(order.status)) await logOrderMove(order, 'In Field', `installed at ${order.address}`);
+      else await runStockCycle(order); // stock leaves / returns to the warehouse as the order moves (inventory.cycle.ts)
     }
     // A finished field step earns the installer their per-service payout (Settings > Installer Charge).
     if (payload.status && payload.status !== prevStatus && ['Installed', 'Removed', 'Completed'].includes(order.status)) {
@@ -783,8 +788,8 @@ export class OrderService {
     input: { fileBuffer?: Buffer; imageUrl?: string; photoUrl?: string; publicId?: string; category?: string; name?: string; uploadedBy?: string }
   ) => OrderMediaService.addPhoto(id, input);
 
-  static removePhoto = (id: string, target: { publicId?: string; imageUrl?: string }) =>
-    OrderMediaService.removePhoto(id, target);
+  static removePhoto = (id: string, target: { publicId?: string; imageUrl?: string }, currentUser?: any) =>
+    OrderMediaService.removePhoto(id, target, currentUser);
 
   static getRoutePlan = (query: { installer?: string; mode?: string; warehouseId?: string }, currentUser?: any) =>
     OrderMediaService.getRoutePlan(query, currentUser);

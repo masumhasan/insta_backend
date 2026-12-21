@@ -505,7 +505,7 @@ export class UserService {
       resolved: mentioned,
       author: { id: actor?._id ? String(actor._id) : undefined, name: entry.author },
       context: `${user.name}'s CRM notes`,
-      link: user.role === 'Agent' ? `/users/agents/${user._id}` : '',
+      link: user.role === 'Agent' ? `/users/agents/${user._id}` : '/users/offices',
       referenceId: user._id.toString(),
     });
     return entry;

@@ -5,8 +5,8 @@ import { AppError } from '../../utils/apiError';
 /**
  * Stock held by open orders. Nothing is written to the inventory rows: an item's `available` stays the warehouse's on-hand count
  * and "available to order" = on hand minus what open orders still need. An order holds its items from the moment it is placed
- * until it is Installed / Removed / Completed (the warehouse counts them out of stock by hand from then on) or Cancelled;
- * a deleted order simply no longer exists. Removal orders bring items back, so they hold nothing.
+ * until it is Installed / Removed / Completed or Cancelled (when it is Installed, inventory.cycle.ts moves the items from
+ * `available` to `installed`, and a removal moves them back); a deleted order simply no longer exists. Removal orders bring items back, so they hold nothing.
  */
 const HOLDING_TYPES = ['Installation', 'For Sale Directionals', 'Open House Services', 'Sign Change'];
 const RELEASED = /^(installed|removed|completed|cancell?ed)$/i;

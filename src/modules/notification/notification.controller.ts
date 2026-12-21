@@ -4,10 +4,12 @@ import { ApiResponse } from '../../utils/apiResponse';
 import { AppError } from '../../utils/apiError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
+import { syncCrmReminders } from '../lead/crm.reminders';
 
 export const getNotifications = asyncHandler(async (req: Request, res: Response) => {
   const user = (req as any).user;
   const staff = isStaff(user); // only staff may read another user's / role's notifications
+  if (staff) await syncCrmReminders().catch(() => 0); // CRM next-contact reminders are created lazily (no scheduler)
   const data = await NotificationService.getNotifications({
     userId: (staff && (req.query.userId as string)) || user?._id?.toString(),
     email: (staff && (req.query.email as string)) || user?.email,

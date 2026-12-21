@@ -9,9 +9,8 @@ const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
 export type MentionedUser = { id: string; name: string; email: string; role: string };
 
 /**
- * Personnel tagged in a note. When the client sends `ids` (MentionTextarea), each one is kept only while its
- * "@Full Name" is still in the text. Without ids, older "@handle" tokens (first name, name without spaces or the
- * email's local part) are matched instead, one person per handle.
+ * Personnel tagged in a note: the people picked in MentionTextarea (`ids`, kept only while their "@Full Name" is still
+ * in the text) plus any "@handle" typed by hand (first name, name without spaces or the email's local part), one person per handle.
  */
 export async function extractMentions(text: unknown, ids?: unknown): Promise<MentionedUser[]> {
   const body = String(text ?? '');
@@ -21,14 +20,18 @@ export async function extractMentions(text: unknown, ids?: unknown): Promise<Men
   const lower = body.toLowerCase();
   const toMention = (u: any): MentionedUser => ({ id: String(u._id), name: u.name, email: u.email, role: u.role });
 
-  if (wanted.length) {
-    return people
-      .filter((u) => wanted.includes(String(u._id)) && lower.includes(`@${String(u.name || '').toLowerCase()}`))
-      .map(toMention);
-  }
-
-  const handles = Array.from(new Set((body.match(/@([A-Za-z0-9_.-]+)/g) || []).map((m) => m.slice(1).toLowerCase())));
   const found = new Map<string, MentionedUser>();
+  let rest = lower;
+  // People picked from the list (by id, while "@Full Name" is still in the text).
+  for (const u of people) {
+    const tag = `@${String(u.name || '').toLowerCase()}`;
+    if (wanted.includes(String(u._id)) && lower.includes(tag)) {
+      found.set(String(u._id), toMention(u));
+      rest = rest.split(tag).join(' ');
+    }
+  }
+  // Anything else typed by hand ("@sam", "@samlee", "@sam.lee" = email name) still works, one person per handle.
+  const handles = Array.from(new Set((rest.match(/@([a-z0-9_.-]+)/g) || []).map((m) => m.slice(1))));
   for (const h of handles) {
     const u = people.find((p) => {
       const name = String(p.name || '').toLowerCase();

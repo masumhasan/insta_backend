@@ -53,6 +53,29 @@ export async function googleGeocode(address: string): Promise<GeocodeResult | nu
   };
 }
 
+export type AreaFit = { label: string; lat: number; lng: number; radiusMiles: number; bounds: { north: number; south: number; east: number; west: number } | null };
+
+const toRad = (d: number) => (d * Math.PI) / 180;
+const miles = (aLat: number, aLng: number, bLat: number, bLng: number) => {
+  const h = Math.sin(toRad(bLat - aLat) / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(toRad(bLng - aLng) / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+};
+
+/** City / ZIP lookup for service areas: Google gives the place centre and its bounding box; the radius is the centre-to-corner distance (a circle that covers the box). shortcut: Google returns a box, not the real outline polygon. */
+export async function googleAreaFit(q: string): Promise<AreaFit | null> {
+  const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&components=country:US&key=${encodeURIComponent(config.googleMapsKey)}`;
+  const body: any = await (await fetch(url, { signal: AbortSignal.timeout(TIMEOUT) })).json();
+  if (body.status === 'ZERO_RESULTS') return null;
+  if (body.status !== 'OK') throw new Error(`Google geocode ${body.status}`);
+  const r = body.results[0];
+  if ((r.types || []).includes('country')) return null;
+  const { lat, lng } = r.geometry.location;
+  const vp = r.geometry.bounds || r.geometry.viewport;
+  const bounds = vp ? { north: vp.northeast.lat, south: vp.southwest.lat, east: vp.northeast.lng, west: vp.southwest.lng } : null;
+  const radius = bounds ? Math.max(miles(lat, lng, bounds.north, bounds.east), miles(lat, lng, bounds.south, bounds.west)) : 5;
+  return { label: r.formatted_address || q, lat, lng, radiusMiles: Math.max(1, Math.round(radius)), bounds };
+}
+
 export type Suggestion = {
   label: string;
   street: string;

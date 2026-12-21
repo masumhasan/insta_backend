@@ -21,7 +21,7 @@ export function setupTotal(installFee: number, slotPrices: number[]) {
 /** "24\" x 6\"", "24 x 6 in", "24x6" -> "24x6" (how print sizes are matched between inventory and Printing → Size). */
 export const normalizeSize = (s: unknown) => String(s ?? '').toLowerCase().replace(/["'\s]/g, '').replace(/inches|inch|in/g, '');
 
-type PricedName = { name: string; price: number; category?: string };
+type PricedName = { name: string; price: number; category?: string; signTypes?: string[] };
 
 /**
  * Print price of one custom piece, same rule as the order forms: Printing → Size price (a rider size for riders,
@@ -35,6 +35,7 @@ export function customPrintPrice(
   const sameKind = (z: PricedName) => /rider/i.test(String(z.category || '')) === pick.rider;
   const size = n ? catalog.sizes.find((z) => sameKind(z) && normalizeSize(z.name) === n) || catalog.sizes.find((z) => normalizeSize(z.name) === n) : undefined;
   const sameName = (m: PricedName) => m.name.trim().toLowerCase() === String(pick.material || '').trim().toLowerCase();
-  const mat = catalog.materials.find((m) => sameName(m) && sameKind(m)) || catalog.materials.find(sameName); // the same name can exist for Main Panel and Rider Panel at different prices
+  const matKind = (m: PricedName) => (m.signTypes?.length ? m.signTypes.some((t) => /rider/i.test(t) === pick.rider) : sameKind(m)); // tied to sign types, else the old category
+  const mat = catalog.materials.find((m) => sameName(m) && matKind(m)) || catalog.materials.find(sameName); // the same name can exist for Main Panel and Rider Panel at different prices
   return round2(moneyOf(size?.price) + moneyOf(mat?.price) + moneyOf(pick.optionPrice));
 }

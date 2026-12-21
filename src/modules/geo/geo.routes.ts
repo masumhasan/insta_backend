@@ -2,9 +2,10 @@ import { Router, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { authenticate } from '../../middlewares/auth.middleware';
 import { ApiResponse } from '../../utils/apiResponse';
+import { AppError } from '../../utils/apiError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { photonSearch } from './geocode.service';
-import { googleEnabled, googleSuggest, Suggestion } from './google.service';
+import { googleAreaFit, googleEnabled, googleSuggest, Suggestion } from './google.service';
 
 const router = Router();
 router.use(authenticate);
@@ -78,6 +79,19 @@ router.get(
     if (cache.size > 500) cache.clear();
     cache.set(key, { at: Date.now(), data });
     return ApiResponse.success(res, 200, 'Suggestions', data);
+  })
+);
+
+/** Service-area helper: a city or ZIP code -> centre, bounding box and a radius that covers it (Google only, 503 without the key). */
+router.get(
+  '/area',
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    if (q.length < 3) throw new AppError('Enter a city or ZIP code.', 400);
+    if (!googleEnabled()) throw new AppError('Google lookup is not configured.', 503);
+    const area = await googleAreaFit(q).catch(() => { throw new AppError('Google could not look that up. Try again.', 502); });
+    if (!area) throw new AppError('No match found for that city or ZIP code.', 404);
+    return ApiResponse.success(res, 200, 'Service area', area);
   })
 );
 

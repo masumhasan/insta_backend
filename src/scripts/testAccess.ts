@@ -51,7 +51,7 @@ async function main() {
     ...[
       ['GET', '/users'], ['GET', '/admin/users'], ['GET', '/catalog/packages'], ['GET', '/catalog/items/service'], ['GET', '/catalog/coupons'],
       ['GET', '/inventory'], ['GET', '/inventory/returns'], ['GET', '/inventory/returns/expected'], ['GET', '/invoices/client'], ['GET', '/invoices/technicians'], ['GET', '/notifications'],
-      ['GET', '/ops/settings/pricing'], ['GET', '/ops/media-tasks'], ['GET', '/ops/reviews'], ['GET', '/orders'], ['GET', '/orders/pricing'], ['GET', '/geo/autocomplete?q=dallas'],
+      ['GET', '/ops/settings/pricing'], ['GET', '/ops/media-tasks'], ['GET', '/ops/reviews'], ['GET', '/orders'], ['GET', '/orders/pricing'], ['GET', '/geo/autocomplete?q=dallas'], ['GET', '/geo/area?q=plano'],
     ].map(([method, path]) => ({ who: 'nobody', method, path, expect: 401 }) as Case),
     { who: 'nobody', method: 'POST', path: '/users', body: { name: 'guardtest', email: 'guardtest+a@example.com', role: 'Admin', password: 'GuardTest#1234' }, expect: 401 },
     { who: 'nobody', method: 'PATCH', path: `/users/${admin?.id || NOBODY}`, body: { role: 'Admin' }, expect: 401 },

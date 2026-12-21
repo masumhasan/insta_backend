@@ -101,12 +101,21 @@ export function assertFieldStatusChange(order: any, payload: { status?: string; 
   if (NEEDS_PROOF_PHOTO.includes(next) && fieldPhotos(order).length === 0) {
     throw new AppError(`Upload at least one photo as proof before marking the order ${next}.`, 400);
   }
-  const pull: any[] = Array.isArray(order.pullList) ? order.pullList : [];
+  const pull: any[] = (Array.isArray(order.pullList) ? order.pullList : []).filter((i: any) => !isOriginalRow(i));
   if (NEEDS_VERIFIED_PULL.includes(next) && pull.some((i) => !i.checked)) {
     throw new AppError(`Verify every item on the checklist (${pull.filter((i) => !i.checked).length} left) before marking the order ${next}.`, 400);
   }
   return String(payload.statusNote || '').trim();
 }
+
+/** Sign Change: the pieces on the property now. They are permanently ticked (the technician only gives each a condition) and are not part of the pull-list check. */
+export const ORIGINAL_GROUP = 'Original Install';
+export const NEW_GROUP = 'New/Replacement Items';
+export const isOriginalRow = (r: any) => /^original install/i.test(String(r?.group || '')); // also matches the older "Original install (being replaced)"
+const isNewGroup = (r: any) => /^new ?\/ ?replacement items$/i.test(String(r?.group || ''));
+/** Gives a Sign Change line its current card name (no sub-title) and keeps the original pieces ticked; orders saved earlier carry the old names. */
+export const tidyChangeRow = <T extends { group?: string; groupNote?: string; checked?: boolean }>(r: T): T =>
+  isOriginalRow(r) ? { ...r, group: ORIGINAL_GROUP, groupNote: '', checked: true } : isNewGroup(r) ? { ...r, group: NEW_GROUP, groupNote: '' } : r;
 
 export const WEATHER_DELAY = 'Delayed by Weather';
 // Printing orders run their own production pipeline (no automatic steps), so staff keep moving those by hand. Media Services follow the normal flow: only Weather Delay, Cancel and completion.

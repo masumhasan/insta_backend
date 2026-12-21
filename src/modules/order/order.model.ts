@@ -115,6 +115,8 @@ export interface IOrderDocument extends Document {
     condition?: string;
     cost?: number;
     unitCode?: string;
+    /** A New Item the technician added on site: the id of its return in the New Item queue. */
+    returnId?: string;
   }[];
   specifications?: any;
   refunds?: {
@@ -240,6 +242,7 @@ const orderSchema = new Schema<IOrderDocument>(
         condition: { type: String, default: '' },
         cost: { type: Number, default: 0 },
         unitCode: { type: String, default: '' },
+        returnId: { type: String, default: '' },
       },
     ],
     specifications: { type: Schema.Types.Mixed, default: {} },

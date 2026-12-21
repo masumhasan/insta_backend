@@ -31,6 +31,7 @@ export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T
     if (!byName.has(k) || filled(d) > filled(byName.get(k))) byName.set(k, d);
   }
   const enrich = (i: any) => {
+    if (i.condition === 'new_item') return i; // not in inventory yet: never borrow the barcode / serial / shelf of a look-alike item
     const d = byOid.get(oidOf(i) || '') || byId.get(i.itemId) || byName.get(String(i.product || '').trim().toLowerCase()) || byName.get(plain(i).toLowerCase());
     if (!d) return i;
     const units = (d.units || []).filter((u: any) => !u.status || u.status === 'Available');

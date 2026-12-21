@@ -11,6 +11,8 @@ export interface INotificationDocument extends Document {
   /** Path of the related record in the staff portals (e.g. /users/agents/<id>). */
   link?: string;
   read: boolean;
+  /** Unique marker so a generated notification (e.g. a CRM reminder) is only ever created once. */
+  dedupeKey?: string;
   createdBy?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +33,7 @@ const notificationSchema = new Schema<INotificationDocument>(
     referenceId: { type: String, default: '' },
     link: { type: String, default: '' },
     read: { type: Boolean, default: false, index: true },
+    dedupeKey: { type: String, unique: true, sparse: true },
     createdBy: { type: String, default: 'System' },
   },
   { timestamps: true }
