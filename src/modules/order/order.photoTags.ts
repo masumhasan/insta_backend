@@ -13,9 +13,6 @@ export const DEFAULT_PHOTO_TAGS = [
   'Condition / Damage',
   'Lockbox / Gate',
   'Property Overview',
-  'Sprinkler / Utility',
-  'Permit / HOA Notice',
-  'Other',
 ];
 
 const KEY = 'photo_tags';

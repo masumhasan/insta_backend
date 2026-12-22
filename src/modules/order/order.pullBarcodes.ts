@@ -30,19 +30,28 @@ export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T
     const k = String(d.product || '').trim().toLowerCase();
     if (!byName.has(k) || filled(d) > filled(byName.get(k))) byName.set(k, d);
   }
-  const enrich = (i: any) => {
+  // Each line of an order gets its own units: a code already shown on one line (its title code, or handed to an earlier line) is never reused.
+  const enrich = (i: any, taken: Set<string>) => {
     if (i.condition === 'new_item') return i; // not in inventory yet: never borrow the barcode / serial / shelf of a look-alike item
     const d = byOid.get(oidOf(i) || '') || byId.get(i.itemId) || byName.get(String(i.product || '').trim().toLowerCase()) || byName.get(plain(i).toLowerCase());
     if (!d) return i;
-    const units = (d.units || []).filter((u: any) => !u.status || u.status === 'Available');
+    const codeOf = (u: any) => String(u.customBarcode || u.barcode || u.unitId || '');
+    const units = (d.units || []).filter((u: any) => !u.status || u.status === 'Available').filter((u: any) => !taken.has(codeOf(u)));
+    const own = i.unitCode && i.kind !== 'post' && i.kind !== 'item' ? [String(i.unitCode)] : units.slice(0, Math.max(1, Number(i.quantity) || 1)).map(codeOf).filter(Boolean);
+    own.forEach((c: string) => taken.add(c));
     return {
       ...i,
       warehouse: d.location || '',
       shelfLocation: d.shelveNo || '',
       serialNo: d.serialNo || '',
       itemBarcode: d.customBarcode || d.barcode || d.itemId || '',
-      unitBarcodes: units.slice(0, Math.max(1, Number(i.quantity) || 1)).map((u: any) => u.customBarcode || u.barcode || u.unitId).filter(Boolean),
+      unitBarcodes: own,
     };
   };
-  return orders.map((o) => (Array.isArray(o.pullList) ? { ...o, pullList: o.pullList.map(enrich) } : o));
+  return orders.map((o) => {
+    if (!Array.isArray(o.pullList)) return o;
+    // Lines that already carry their own unit code (signs, units) claim it first, so a line without one cannot take the same unit.
+    const taken = new Set<string>(o.pullList.filter((i: any) => i.unitCode && i.kind !== 'post' && i.kind !== 'item').map((i: any) => String(i.unitCode)));
+    return { ...o, pullList: o.pullList.map((i: any) => enrich(i, taken)) };
+  });
 }

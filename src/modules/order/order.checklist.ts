@@ -198,10 +198,20 @@ async function removalRows(order: Orderish): Promise<Row[] | null> {
   const hanging = await hangingRowIds(items);
   const names = [...new Set(items.map((r) => baseName(r.product)))];
   const inv: any[] = await Inventory.find({ $or: [{ itemId: { $in: items.map((r) => r.itemId).filter(Boolean) } }, { product: { $in: names } }] })
-    .select('itemId product barcode customBarcode replacementCost hardwareCosts units.unitId units.barcode units.customBarcode')
+    .select('itemId product barcode customBarcode replacementCost hardwareCosts units.unitId units.barcode units.customBarcode units.status')
     .lean();
   const find = (r: Row) => inv.find((d) => d.itemId && d.itemId === r.itemId) || inv.find((d) => String(d.product || '').trim().toLowerCase() === baseName(r.product).toLowerCase());
   const out: Row[] = [];
+  // What the installer takes down is what is installed: each line gets the next Installed unit of its item (the codes of the Barcodes tab), never twice.
+  const used = new Map<any, number>();
+  const nextUnit = (d: any): string => {
+    if (!d) return '';
+    const installed = (d.units || []).filter((u: any) => u.status === 'Installed');
+    const n = used.get(d) || 0;
+    used.set(d, n + 1);
+    const u = installed[n];
+    return u ? String(u.customBarcode || u.barcode || u.unitId || '') : '';
+  };
   for (const r of items) {
     const d = find(r);
     const code = d ? d.customBarcode || d.barcode || d.itemId || '' : '';
@@ -209,13 +219,12 @@ async function removalRows(order: Orderish): Promise<Row[] | null> {
     const qty = Math.max(1, Math.min(50, Number(r.quantity) || 1));
     if (hanging.has(String(r.id))) {
       const costs = d?.hardwareCosts && d.hardwareCosts.enabled !== false ? d.hardwareCosts : {};
-      out.push(base(`rm-${r.id}`, String(r.product), { ...common, kind: 'post', unitCode: code, hardware: hardwareOfPost(costs) }));
+      out.push(base(`rm-${r.id}`, String(r.product), { ...common, kind: 'post', unitCode: nextUnit(d) || code, hardware: hardwareOfPost(costs) }));
     } else if (qty > 1) {
       for (let i = 0; i < qty; i++) {
-        const u = d?.units?.[i];
-        out.push(base(`rm-${r.id}-${i + 1}`, `${r.product} #${i + 1}`, { ...common, kind: 'unit', group: String(r.product), groupImage: r.imageUrl || '', unitCode: u ? u.customBarcode || u.barcode || u.unitId : '' }));
+        out.push(base(`rm-${r.id}-${i + 1}`, `${r.product} #${i + 1}`, { ...common, kind: 'unit', group: String(r.product), groupImage: r.imageUrl || '', unitCode: nextUnit(d) }));
       }
-    } else out.push(base(`rm-${r.id}`, String(r.product), { ...common, kind: 'item', unitCode: code }));
+    } else out.push(base(`rm-${r.id}`, String(r.product), { ...common, kind: 'item', unitCode: nextUnit(d) || code }));
   }
   // Add-ons bought on the original install (brochure box, shoe covers, ...) get their own section to recover.
   const addons = addonRows(install?.specifications?.addons).map((a) => ({ ...a, id: `rm-${a.id}`, group: 'Add-Ons', groupNote: 'Added on the original order', condition: 'reusable' }));
