@@ -92,6 +92,11 @@ const cloudinaryUrl = (v: unknown, what: string) => {
   return url;
 };
 
+/** The file a customer uploaded on a Sign Printing order (specifications.printFile): only a Cloudinary link and a short file name are kept. */
+export function cleanPrintFile(raw: any) {
+  return { url: cloudinaryUrl(raw?.url, 'The print file'), name: text(raw?.name, 150) || 'print-file', publicId: text(raw?.publicId, 200) };
+}
+
 /** Checks one custom slot (`rider` = a rider slot, else the main panel) and prices it on the server. */
 export function resolveCustomSlot(v: any, rider: boolean, label: string, catalog: PrintCatalog, template?: any) {
   const d = v?.design || {};

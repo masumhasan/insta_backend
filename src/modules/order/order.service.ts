@@ -31,7 +31,7 @@ import { linkedAgentIds } from '../user/user.links';
 import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
 import { assertStockAvailable, logOrderMove } from '../inventory/inventory.reserve';
 import { runStockCycle } from '../inventory/inventory.cycle';
-import { designStyleOf } from './order.customPrint';
+import { cleanPrintFile, designStyleOf } from './order.customPrint';
 
 /** Money and payment fields: only staff may set or change them after an order exists. */
 const MONEY_FIELDS = ['totalAmount', 'price', 'subtotal', 'discountAmount', 'rushFee', 'travelFee', 'taxAmount', 'paymentStatus', 'paymentMethod'];
@@ -473,6 +473,7 @@ export class OrderService {
     // install fee + its panel/riders). For customers the subtotal is rebuilt from the setups, lockbox and add-ons.
     const specsIn = payload.specifications && typeof payload.specifications === 'object' ? payload.specifications : {};
     if (specsIn.templateImage && Array.isArray(specsIn.lines)) Object.assign(specsIn, designStyleOf(specsIn)); // Template print: validate font / style / colour
+    if (specsIn.printFile) specsIn.printFile = cleanPrintFile(specsIn.printFile); // the customer's uploaded print file: Cloudinary link only
     if (specsIn.postSetups !== undefined) {
       const { setups, subtotal: postsSubtotal } = await resolvePostSetups(specsIn.postSetups, currentUser);
       payload.specifications = { ...specsIn, postSetups: setups, ...legacyPostKeys(setups) };
