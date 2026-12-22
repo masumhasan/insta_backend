@@ -6,6 +6,11 @@
       "destination": "/api"
     }
   ],
+  "functions": {
+    "api/index.ts": {
+      "includeFiles": "node_modules/pdfkit/js/**"
+    }
+  },
   "crons": [
     {
       "path": "/payments/renewals/run",
