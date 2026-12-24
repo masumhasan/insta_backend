@@ -19,6 +19,10 @@ export type ClientPdfData = {
   payments: { label: string; amount: number }[];
   refunds: { label: string; amount: number }[];
   balanceDue: number;
+  /** "Net 15 (due 01/08/2027)", extra company info and the memo come from Settings > Invoicing. */
+  terms?: string;
+  extraInfo?: string;
+  memo?: string;
 };
 
 const M = 48;
@@ -50,6 +54,7 @@ export function buildClientInvoicePdf(d: ClientPdfData): Promise<Buffer> {
     doc.font('Helvetica-Bold').fontSize(16).fillColor('#1e3a8a').text(d.company.name, x, 44, { width: 270 });
     doc.font('Helvetica').fontSize(10).fillColor('#111111');
     d.company.lines.forEach((l) => doc.text(l, x, doc.y, { width: 270 }));
+    if (d.extraInfo) doc.text(d.extraInfo, x, doc.y, { width: 270 });
     doc.font('Helvetica-Bold').fontSize(22).fillColor(GRAY).text('Invoice', M, 44, { width: W, align: 'right' });
     doc.fontSize(11).text(`#${d.invoiceNo}`, M, 72, { width: W, align: 'right' });
     doc.font('Helvetica').fontSize(10).fillColor('#111111').text(d.issued, M, 90, { width: W, align: 'right' });
@@ -63,6 +68,7 @@ export function buildClientInvoicePdf(d: ClientPdfData): Promise<Buffer> {
     doc.font('Helvetica-Bold').fillColor(RED).text('Total:', M, y, { continued: true }).fillColor('#111111').font('Helvetica').text(`  ${money(d.total)}`);
     doc.font('Helvetica-Bold').fillColor(RED).text('Balance due:', M, doc.y + 2, { continued: true }).fillColor('#111111').font('Helvetica').text(`  ${money(d.balanceDue)}`);
     doc.font('Helvetica-Bold').text('Order Date:', M, doc.y + 12, { continued: true }).font('Helvetica').text(`  ${d.orderDate}${d.dueDate ? `     Due: ${d.dueDate}` : ''}`);
+    if (d.terms) doc.font('Helvetica-Bold').text('Terms:', M, doc.y + 2, { continued: true }).font('Helvetica').text(`  ${d.terms}`);
     if (d.agent) doc.font('Helvetica-Bold').text('Agent:', M, doc.y + 2, { continued: true }).font('Helvetica').text(`  ${d.agent}`);
 
     // Table.
@@ -115,6 +121,12 @@ export function buildClientInvoicePdf(d: ClientPdfData): Promise<Buffer> {
       doc.text(money(amount), M + 396, top, { width: W - 396, align: 'right' });
       top += h;
     });
+    if (d.memo) {
+      top += 14;
+      doc.font('Helvetica').fontSize(10).fillColor(GRAY);
+      room(doc.heightOfString(d.memo, { width: W }) + 4);
+      doc.text(d.memo, M, top, { width: W });
+    }
     doc.end();
   });
 }

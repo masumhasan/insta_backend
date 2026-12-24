@@ -3,6 +3,7 @@ import { NotificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/apiError';
 import { formatUsDate, usDatesInText } from '../../utils/formatUsDate';
 import { buildInvoicePdfBuffer, type IPdfLine } from './invoice.pdf';
+import { refreshPendingPayouts } from './technicianPayout.service';
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
@@ -73,6 +74,7 @@ const formatFullTechInvoice = (doc: any) => ({
 
 export class TechnicianInvoiceService {
   static async getInvoices(query: { status?: string; technician?: string; days?: any; searchQuery?: string }) {
+    await refreshPendingPayouts(await TechnicianInvoice.find({ status: 'pending' }));
     const docs = await TechnicianInvoice.find({}).sort({ periodEnd: -1, createdAt: -1 }).lean();
 
     const daysNum = Number(query.days);
@@ -114,6 +116,7 @@ export class TechnicianInvoiceService {
 
   static async getInvoiceById(id: string) {
     const doc = await findTechInvoiceOrThrow(id);
+    await refreshPendingPayouts([doc]);
     return formatFullTechInvoice(doc.toObject());
   }
 

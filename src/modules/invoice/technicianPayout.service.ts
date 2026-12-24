@@ -1,9 +1,11 @@
 import { ServiceItem } from '../catalog/service.model';
 import { User } from '../auth/user.model';
+import { Order } from '../order/order.model';
 import { TechnicianInvoice } from './invoice.model';
 import { recalculateTechTotals } from './technicianInvoice.service';
 import { Counter, nextSequence } from '../inventory/counter.model';
 import { formatUsDate } from '../../utils/formatUsDate';
+import { getPhotographerSettings, invoicePeriod } from '../ops/ops.fieldSettings';
 import { parseSqFt, priceForSqFt, sqFtTiers } from '../catalog/catalog.mediaPricing';
 
 /**
@@ -85,6 +87,28 @@ async function nextInvoiceNumber() {
   return `TECH-${await nextSequence('technician-invoice')}`;
 }
 
+/**
+ * The technician's pending invoice for the period `now` falls in (a new one if none is open). Installers are invoiced per month;
+ * photographers follow Settings > Photographer > Invoicing (weekly, bi-weekly or monthly).
+ */
+export async function openInvoiceFor(tech: any, now = new Date()) {
+  const cycle = tech.role === 'Photographer' ? (await getPhotographerSettings()).invoicing : 'monthly';
+  const { start: periodStart, end: periodEnd } = invoicePeriod(cycle, now);
+  return (
+    (await TechnicianInvoice.findOne({ technicianEmail: tech.email, role: tech.role, status: 'pending', periodStart, periodEnd })) ||
+    new TechnicianInvoice({
+      invoiceNumber: await nextInvoiceNumber(),
+      technicianName: tech.name,
+      technicianEmail: tech.email,
+      role: tech.role,
+      dateRange: `${periodStart} - ${periodEnd}`,
+      periodStart,
+      periodEnd,
+      appointmentList: [],
+    })
+  );
+}
+
 /** Adds a completed field order to the installer's pending invoice for this month. Never throws (non-blocking). */
 export async function recordTechnicianPayout(order: any, now = new Date()) {
   try {
@@ -114,24 +138,44 @@ export async function recordTechnicianPayout(order: any, now = new Date()) {
       customFees: [],
       mileageFee: 0,
     };
-    const periodStart = isoDay(new Date(now.getFullYear(), now.getMonth(), 1));
-    const periodEnd = isoDay(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-    const invoice =
-      (await TechnicianInvoice.findOne({ technicianEmail: tech.email, role: tech.role, status: 'pending', periodStart, periodEnd })) ||
-      new TechnicianInvoice({
-        invoiceNumber: await nextInvoiceNumber(),
-        technicianName: tech.name,
-        technicianEmail: tech.email,
-        role: tech.role,
-        dateRange: `${periodStart} - ${periodEnd}`,
-        periodStart,
-        periodEnd,
-        appointmentList: [],
-      });
+    const invoice = await openInvoiceFor(tech, now);
     invoice.appointmentList.push(appointment as any);
     recalculateTechTotals(invoice);
     await invoice.save();
   } catch {
     // Payout bookkeeping must never block the field workflow.
+  }
+}
+
+/**
+ * Pending installer invoices keep the rates of the day the job was completed. When a rate is set later in Settings > Installer Charge
+ * the lines still at $0 are filled in and add-on lines that now have a rate are added. Overrides, custom fees and disabled lines stay as they are.
+ */
+export async function refreshPendingPayouts(docs: any[]) {
+  const pending = docs.filter((d) => d.status === 'pending' && d.role !== 'Photographer');
+  if (!pending.length) return;
+  const rates = await ServiceItem.find({ type: RATE_TYPE, 'options.active': { $ne: false } }).lean();
+  if (!rates.length) return;
+  for (const doc of pending) {
+    let changed = false;
+    for (const appt of doc.appointmentList || []) {
+      const order: any = await Order.findOne({ orderNumber: appt.orderId }).select('orderNumber type specifications').lean();
+      if (!order) continue;
+      for (const fresh of payoutLines(order, rates)) {
+        const have = appt.services.find((s: any) => s.id === fresh.id);
+        if (!have && fresh.category === 'addon') {
+          appt.services.push(fresh);
+          changed = true;
+        } else if (have && !(Number(have.payout) > 0) && fresh.payout > 0) {
+          have.payout = fresh.payout;
+          have.subtitle = fresh.subtitle;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      recalculateTechTotals(doc);
+      await doc.save();
+    }
   }
 }

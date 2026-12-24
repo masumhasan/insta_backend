@@ -90,6 +90,7 @@ export class AdminService {
     if (!name || !payload.email || !payload.password) {
       throw new AppError('Name, email and password are required.', 400);
     }
+    if (String(payload.password).length < 8) throw new AppError('Password must be at least 8 characters long.', 400);
     const existing = await User.findOne({ email: payload.email.toLowerCase() });
     if (existing) {
       throw new AppError('An account with this email already exists.', 409);
@@ -123,11 +124,20 @@ export class AdminService {
 
     if (payload.name) user.name = payload.name;
     if (payload.fullName) user.name = payload.fullName;
+    if (payload.email && String(payload.email).toLowerCase().trim() !== user.email) {
+      const email = String(payload.email).toLowerCase().trim();
+      if (await User.exists({ email, _id: { $ne: user._id } })) throw new AppError('An account with this email already exists.', 409);
+      user.email = email;
+    }
     if (payload.phone !== undefined) user.phone = payload.phone;
     if (payload.staffRole !== undefined) user.staffRole = payload.staffRole;
     if (payload.status) user.status = payload.status;
     if (payload.permissions) user.permissions = sanitizePermissions(payload.permissions);
-    if (payload.password) user.password = payload.password;
+    if (payload.password) {
+      if (String(payload.password).length < 8) throw new AppError('Password must be at least 8 characters long.', 400);
+      user.password = payload.password;
+      user.refreshToken = undefined; // signs them out everywhere
+    }
 
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields({
       imageUrl: payload.imageUrl ?? payload.profileImg,

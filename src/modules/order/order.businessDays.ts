@@ -60,21 +60,25 @@ export async function assertPrintLeadTime(dueDate: unknown): Promise<void> {
   }
 }
 
+/** Rush on a stand-alone print job is offered unless the sign company switched it off (`print_lead_time.rushEnabled`). */
+async function printRushOffered(): Promise<boolean> {
+  const doc: any = await AppSetting.findOne({ key: 'print_lead_time' }).lean();
+  return doc?.value?.rushEnabled !== false;
+}
+
 /**
- * Customer rules for printed pieces: the sign company cannot rush or ASAP a designed / uploaded Rider or Main Panel ordered with a
- * New Sign Installation (`printJob` false); a stand-alone print job may be Rush (paid), never ASAP (it would skip the lead time).
+ * Customer rules for printed pieces: a designed / uploaded Rider or Main Panel ordered with a New Sign Installation (`printJob` false)
+ * cannot be rushed or ASAP; a stand-alone print job may be ASAP, and Rush (paid) while the sign company offers it.
  * While a lead time is set, the customer must also have confirmed they understand it (`specifications.printLeadAck`).
  */
 export async function assertPrintTurnaround(payload: any, printJob: boolean): Promise<void> {
   const due = String(payload.dueDate || '').toLowerCase();
   const rush = due === 'rush' || Number(payload.rushFee) > 0;
-  if (due === 'asap' || (rush && !printJob)) {
-    throw new AppError(
-      printJob
-        ? 'ASAP is not available for printed signs. Choose a due date or Rush.'
-        : 'Rush and ASAP are not available when the order includes a designed or uploaded Rider or Main Panel. Please choose a due date.',
-      400,
-    );
+  if (!printJob && (due === 'asap' || rush)) {
+    throw new AppError('Rush and ASAP are not available when the order includes a designed or uploaded Rider or Main Panel. Please choose a due date.', 400);
+  }
+  if (printJob && rush && !(await printRushOffered())) {
+    throw new AppError('Rush is not offered for printed signs right now. Choose a due date or ASAP.', 400);
   }
   const ack = payload.specifications?.printLeadAck;
   if ((await earliestPrintDate()) && ack !== true && ack !== 'true') {

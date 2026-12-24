@@ -183,7 +183,7 @@ const completedChanges = (installId: string) =>
 async function removalRows(order: Orderish): Promise<Row[] | null> {
   const id = order.specifications?.existingOrderId;
   if (!id || !mongoose.isValidObjectId(id)) return null;
-  const install: any = await Order.findById(id).select('pullList specifications.addons').lean();
+  const install: any = await Order.findById(id).select('pullList specifications.addons specifications.fieldUnits').lean();
   const original: Row[] = Array.isArray(install?.pullList) ? install.pullList.filter((r: Row) => !['service', 'addon', 'change'].includes(r.kind)) : [];
   if (!original.length) return null;
   // The installer finds what is on the property now: the original install with its completed change orders applied.
@@ -204,8 +204,15 @@ async function removalRows(order: Orderish): Promise<Row[] | null> {
   const out: Row[] = [];
   // What the installer takes down is what is installed: each line gets the next Installed unit of its item (the codes of the Barcodes tab), never twice.
   const used = new Map<any, number>();
+  const recorded = (install?.specifications?.fieldUnits || {}) as Record<string, string[]>; // the exact units the installer pulled for this install
   const nextUnit = (d: any): string => {
     if (!d) return '';
+    const mine = recorded[String(d._id)];
+    if (mine?.length) {
+      const k = used.get(d) || 0;
+      used.set(d, k + 1);
+      if (mine[k]) return String(mine[k]);
+    }
     const installed = (d.units || []).filter((u: any) => u.status === 'Installed');
     const n = used.get(d) || 0;
     used.set(d, n + 1);

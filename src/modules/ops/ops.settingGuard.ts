@@ -9,7 +9,10 @@ const SETTING_WRITERS: Record<string, string[]> = {
   terms_pricing: ['Admin', 'Sign company'], // Written by the Sign Company, read-only for Agents/Assistants/Offices.
   business_days: ['Admin', 'Sign company'], // Weekdays the business is closed; read by every order form.
   print_lead_time: ['Admin', 'Sign company'], // Business days a printed sign needs; read by every print order form.
+  change_request_price: ['Admin', 'Sign company'], // Base fee of a Change Request; read by every change request form.
   removal_billing: ['Admin', 'Sign company'], // How removals are billed (by item or flat fee); read by every removal order form.
+  invoicing_settings: ['Admin', 'Sign company'], // Rush, card fee and sales tax rules read by every order price.
+  pricing: ['Admin', 'Sign company'],
   company_info: ['Admin'], // Company profile: Admin only, or an Admin acting as the Sign Company (below).
 };
 

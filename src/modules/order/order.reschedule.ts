@@ -5,6 +5,7 @@ import { isOrderVisibleToUser } from './order.service';
 import { canRescheduleFor } from './order.dates';
 import { getReschedulePolicy, rescheduleClosed, rescheduleClosedMessage } from './order.reschedulePolicy';
 import { assertBusinessDay } from './order.businessDays';
+import { chargePhotographerFee } from '../invoice/photographerFee';
 
 const mdy = (iso: string) => {
   const [y, m, d] = iso.split('-');
@@ -42,6 +43,7 @@ export async function rescheduleOrder(id: string, body: { dueDate?: string; reas
   if (rescheduleClosed(String(order.dueDate || ''), policy)) throw new AppError(rescheduleClosedMessage(policy), 409);
   if (order.dueDate === dueDate) throw new AppError('That is already the due date.', 400);
 
+  await chargePhotographerFee(order, 'reschedule');
   const previous = asLabel(String(order.dueDate || ''));
   order.dueDate = dueDate;
   const stamp = mdy(today);

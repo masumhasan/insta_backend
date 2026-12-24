@@ -139,6 +139,6 @@ export const previewTravelFee = asyncHandler(async (req: Request, res: Response)
   return ApiResponse.success(res, 200, 'Travel fee', await travelFeeForAddress(req.query.address));
 });
 
-export const getPricing = asyncHandler(async (_req: Request, res: Response) => {
-  return ApiResponse.success(res, 200, 'Pricing settings', await getPricingConfig());
+export const getPricing = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, 200, 'Pricing settings', await getPricingConfig(req.query.address));
 });

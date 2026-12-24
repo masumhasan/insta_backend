@@ -21,9 +21,11 @@ const bad = async (payload: any, printJob: boolean, re: RegExp) => assert.reject
   await bad({ dueDate: 'Rush', specifications: ack }, false, /Rush and ASAP/); // install with a designed rider
   await bad({ dueDate: 'ASAP', specifications: ack }, false, /Rush and ASAP/);
   await bad({ dueDate: 'standard', rushFee: 25, specifications: ack }, false, /Rush and ASAP/);
-  await bad({ dueDate: 'ASAP', specifications: ack }, true, /ASAP is not available/); // stand-alone print job
+  await assert.doesNotReject(assertPrintTurnaround({ dueDate: 'ASAP', specifications: ack }, true)); // stand-alone print job may be ASAP
   await bad({ dueDate: '2026-12-30', specifications: {} }, true, /confirm/); // not confirmed
   await assert.doesNotReject(assertPrintTurnaround({ dueDate: '2026-12-30', specifications: ack }, false));
   await assert.doesNotReject(assertPrintTurnaround({ dueDate: 'Rush', rushFee: 25, specifications: ack }, true)); // print job may be Rush
+  (AppSetting as any).findOne = ({ key }: any) => ({ lean: async () => (key === 'print_lead_time' ? { value: { days: 5, rushEnabled: false } } : null) });
+  await bad({ dueDate: 'Rush', rushFee: 25, specifications: ack }, true, /Rush is not offered/); // sign company switched Rush off
   console.log('business days OK');
 })();

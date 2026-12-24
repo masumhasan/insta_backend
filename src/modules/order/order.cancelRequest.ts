@@ -7,6 +7,8 @@ import { AppError } from '../../utils/apiError';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { formatUsDate } from '../../utils/formatUsDate';
+import { getCancellationBufferHours } from '../ops/ops.fieldSettings';
+import { appointmentStart, hoursUntil } from './order.appointment';
 
 const CLOSED = /^(cancell?ed|completed)$/i;
 
@@ -33,13 +35,18 @@ export const requestCancellation = asyncHandler(async (req: Request, res: Respon
   if (CLOSED.test(String(order.status || ''))) throw new AppError('This order is already cancelled or completed.', 409);
   if (order.cancelRequest?.status === 'requested') throw new AppError('A cancellation has already been requested for this order.', 409);
 
-  order.cancelRequest = { status: 'requested', reason, requestedBy: user.name || 'Customer', requestedById: String(user._id), requestedAt: new Date() };
-  line(order, `Cancellation requested by ${user.name || 'customer'}: ${reason}`);
+  // Settings > Schedules > Cancellation Buffer Time: inside it the request is flagged so staff know a fee may apply.
+  const buffer = await getCancellationBufferHours();
+  const start = buffer ? await appointmentStart(order) : null;
+  const insideBuffer = !!start && hoursUntil(start) < buffer;
+  const flag = insideBuffer ? ` (inside the ${buffer}-hour cancellation window)` : '';
+  order.cancelRequest = { status: 'requested', reason, requestedBy: user.name || 'Customer', requestedById: String(user._id), requestedAt: new Date(), insideBuffer };
+  line(order, `Cancellation requested by ${user.name || 'customer'}${flag}: ${reason}`);
   await order.save();
   await NotificationService.safeNotify({
     recipientRole: 'Sign company',
     title: `Cancellation Requested (${order.orderNumber})`,
-    message: `${user.name || 'A customer'} asked to cancel ${order.type} at ${order.address}. Reason: ${reason}`,
+    message: `${user.name || 'A customer'} asked to cancel ${order.type} at ${order.address}${flag}. Reason: ${reason}`,
     type: 'order',
     referenceId: order.orderNumber,
     createdBy: user.name || 'Customer',

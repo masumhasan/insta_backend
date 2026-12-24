@@ -22,7 +22,7 @@ import { stockLinesOf } from './inventory.reserve';
 const OID = /^[0-9a-f]{24}$/i;
 const INSTALLS = ['Installation', 'For Sale Directionals', 'Open House Services'];
 type Ledger = Record<string, number>;
-type Move = { out?: Ledger; back?: Ledger; lost?: Ledger };
+type Move = { out?: Ledger; back?: Ledger; lost?: Ledger; /** Exact unit codes per item id: these units are flipped first, the rest of the count falls back to the next ones. */ outUnits?: Record<string, string[]>; backUnits?: Record<string, string[]> };
 
 const add = (l: Ledger, id: string, n = 1) => { l[id] = (l[id] || 0) + n; };
 const idOf = (v: any) => String(v?.id ?? v?._id ?? v ?? '').trim();
@@ -52,6 +52,11 @@ async function moveStock(order: any, move: Move, what: string) {
     // Unit barcodes follow the counts, so the Barcodes tab and the pull list see which units are out.
     if (Array.isArray(inv.units) && inv.units.length) {
       let o = out, b = back;
+      const named = (u: any, codes?: string[]) => !!codes?.length && [u.customBarcode, u.barcode, u.unitId].some((c) => c && codes.some((x) => x.toLowerCase() === String(c).toLowerCase()));
+      for (const u of inv.units) {
+        if (o > 0 && named(u, move.outUnits?.[id]) && (!u.status || u.status === 'Available')) { u.status = 'Installed'; o--; }
+        else if (b > 0 && named(u, move.backUnits?.[id]) && u.status === 'Installed') { u.status = 'Available'; b--; }
+      }
       for (const u of inv.units) {
         if (o > 0 && (!u.status || u.status === 'Available')) { u.status = 'Installed'; o--; }
         else if (b > 0 && u.status === 'Installed') { u.status = 'Available'; b--; }
@@ -72,11 +77,23 @@ const findInstall = (ref: unknown) => {
   return r ? Order.findOne({ type: { $in: INSTALLS }, $or: [{ _id: OID.test(r) ? r : null }, { orderNumber: r }] }) : null;
 };
 
+/** Unit code of each pulled checklist line, grouped by the inventory item id inside the line id. */
+function unitsPulled(pullList: any[] = []): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const r of pullList) {
+    const id = (String(r?.id).match(/[0-9a-f]{24}/i) || [])[0];
+    if (id && r?.unitCode && (r.pulled || r.checked)) (out[id] = out[id] || []).push(String(r.unitCode));
+  }
+  return out;
+}
+
 async function takeOut(order: any) {
   const lines = stockLinesOf(order);
   const fieldStock: Ledger = Object.fromEntries(lines);
-  const claim = await Order.updateOne({ _id: order._id, 'specifications.fieldStock': { $exists: false } }, { $set: { 'specifications.fieldStock': fieldStock, 'specifications.fieldSlots': slotsOf(order.specifications) } });
-  if (claim.modifiedCount) await moveStock(order, { out: fieldStock }, `installed at ${order.address}`);
+  // The exact units the installer pulled (scanned) are the ones that go out, and the ones a removal later lists.
+  const fieldUnits = unitsPulled(order.pullList);
+  const claim = await Order.updateOne({ _id: order._id, 'specifications.fieldStock': { $exists: false } }, { $set: { 'specifications.fieldStock': fieldStock, 'specifications.fieldUnits': fieldUnits, 'specifications.fieldSlots': slotsOf(order.specifications) } });
+  if (claim.modifiedCount) await moveStock(order, { out: fieldStock, outUnits: fieldUnits }, `installed at ${order.address}`);
 }
 
 async function swapPieces(change: any) {
@@ -123,6 +140,10 @@ async function bringBack(install: any, trigger: any) {
   ).lean();
   const ledger: Ledger = claimed?.specifications?.fieldStock || {};
   if (!Object.keys(ledger).length) return;
+  // Units that come back on the shelf: the ones recorded at install, minus those the removal checklist marks missing / repair / damaged.
+  const gone = new Set((trigger.pullList || []).filter((r: any) => r?.unitCode && (r.missing || ['missing', 'repair', 'damaged', 'scrap'].includes(r.condition))).map((r: any) => String(r.unitCode).toLowerCase()));
+  const backUnits: Record<string, string[]> = {};
+  for (const [id, codes] of Object.entries((claimed?.specifications?.fieldUnits || {}) as Record<string, string[]>)) backUnits[id] = codes.filter((c) => !gone.has(String(c).toLowerCase()));
   const bad = conditionsOf(trigger.pullList, ledger);
   const back: Ledger = {}, lost: Ledger = {}, returned: Ledger = {}, queued: Record<string, { repair: number; damaged: number }> = {};
   for (const [id, have] of Object.entries(ledger)) {
@@ -133,7 +154,7 @@ async function bringBack(install: any, trigger: any) {
     if (missing + repair + damaged) lost[id] = missing + repair + damaged;
     if (repair || damaged) queued[id] = { repair, damaged };
   }
-  await moveStock(trigger, { back, lost }, 'taken down, recycled into stock');
+  await moveStock(trigger, { back, lost, backUnits }, 'taken down, recycled into stock');
   for (const [id, q] of Object.entries(queued)) {
     const inv: any = await Inventory.findById(id).select('product owner office').lean();
     for (const [condition, qty] of Object.entries(q) as [string, number][]) {

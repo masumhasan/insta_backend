@@ -56,6 +56,13 @@ async function main() {
     { who: 'nobody', method: 'POST', path: '/users', body: { name: 'guardtest', email: 'guardtest+a@example.com', role: 'Admin', password: 'GuardTest#1234' }, expect: 401 },
     { who: 'nobody', method: 'PATCH', path: `/users/${admin?.id || NOBODY}`, body: { role: 'Admin' }, expect: 401 },
     { who: 'nobody', method: 'DELETE', path: `/users/${NOBODY}`, expect: 401 },
+    // password reset by a manager (never sends: every case here is refused before an email could go out)
+    { who: 'nobody', method: 'POST', path: `/users/${NOBODY}/send-reset`, expect: 401 },
+    { who: 'nobody', method: 'POST', path: `/admin/send-reset/${NOBODY}`, expect: 401 },
+    { who: 'Installer', method: 'POST', path: `/users/${admin?.id || NOBODY}/send-reset`, expect: 403 },
+    { who: 'Agent', method: 'POST', path: `/users/${admin?.id || NOBODY}/send-reset`, expect: 403 },
+    { who: 'Agent', method: 'POST', path: `/admin/send-reset/${admin?.id || NOBODY}`, expect: 403 },
+    { who: 'Admin', method: 'POST', path: `/users/${admin?.id || NOBODY}/send-reset`, expect: 400, note: 'own password is changed in Settings' },
     { who: 'nobody', method: 'POST', path: '/catalog/items', body: { type: 'faq', name: 'guardtest', price: 0 }, expect: 401 },
     { who: 'nobody', method: 'DELETE', path: `/catalog/packages/${NOBODY}`, expect: 401 },
     { who: 'nobody', method: 'PUT', path: '/ops/settings/guardtest', body: { value: 1 }, expect: 401 },

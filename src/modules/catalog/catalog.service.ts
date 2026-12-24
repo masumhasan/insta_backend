@@ -189,7 +189,8 @@ export class CatalogService {
 
   static async deletePackage(id: string) {
     const existing = await Package.findById(id);
-    if (existing?.publicId) {
+    // Keep the picture when another package still uses the same Cloudinary asset (old duplicates share one).
+    if (existing?.publicId && !(await Package.exists({ publicId: existing.publicId, _id: { $ne: id } }))) {
       await CloudinaryService.deleteAsset(existing.publicId);
     }
     await Package.findByIdAndDelete(id);

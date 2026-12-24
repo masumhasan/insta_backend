@@ -66,6 +66,15 @@ import { processQueueItem } from '../modules/inventory/return.decision';
     const ret2: any = await ReturnRecord.create({ inventoryId: String(post._id), itemName: post.product, orderId: '#GTC-5', quantity: 1, condition: 'reusable', queueType: 'reusable', status: 'Pending Review' });
     await processQueueItem(String(ret2._id), { status: 'Restored & Added to Inventory' });
     assert.equal(await stock(post), '6/0/6'); step('an extra item found on site is still added');
+
+    // The exact unit scanned at pull time is the one that goes out and the one that comes back.
+    const unitStates = async () => ((await Inventory.findById(panel._id).lean()) as any).units.map((u: any) => u.status);
+    const install3 = await mkOrder('6', 'Installation', { postSetups: [{ postId: String(post._id), slots: { main: { id: String(panel._id) } } }] }, { pullList: [{ id: `post1-main-${panel._id}`, product: 'panel', kind: 'item', pulled: true, unitCode: 'GTC-guardtest cycle panel-3' }] });
+    await setStatus(install3, 'Installed');
+    assert.deepEqual(await unitStates(), ['Available', 'Available', 'Installed']); step('the scanned unit (not the first one) is marked Installed');
+    const removal3 = await mkOrder('7', 'Removal', { existingOrderId: String(install3._id) });
+    await setStatus(removal3, 'Removed');
+    assert.deepEqual(await unitStates(), ['Available', 'Available', 'Available']); step('the same unit comes back on the shelf at removal');
     await ReturnRecord.deleteMany({ _id: { $in: [ret._id, ret2._id] } });
   } finally {
     await Order.deleteMany({ orderNumber: /^#GTC-/ });

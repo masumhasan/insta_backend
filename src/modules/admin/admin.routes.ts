@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getAdmins, createAdmin, updateAdmin, deleteAdmin, getDashboardStats } from './admin.controller';
+import { getAdmins, createAdmin, updateAdmin, deleteAdmin, getDashboardStats, sendAdminReset } from './admin.controller';
 import { authenticate } from '../../middlewares/auth.middleware';
 import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
 import { requirePermission } from '../../middlewares/permission.middleware';
@@ -19,6 +19,7 @@ const manageAdmins = [authorizeRoles('Admin', 'Sign company'), requirePermission
 router.get('/get-admins', ...manageAdmins, getAdmins);
 router.post('/create-admin', ...manageAdmins, createAdmin);
 router.patch('/update-admin/:id', ...manageAdmins, updateAdmin);
+router.post('/send-reset/:id', ...manageAdmins, sendAdminReset);
 router.delete('/delete-admin/:id', ...manageAdmins, deleteAdmin);
 
 // "Act as" a Sign Company (Clients area): Platform Admin only. The Sign Company portal swaps the code at POST /auth/impersonation/exchange.

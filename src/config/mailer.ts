@@ -35,3 +35,26 @@ export const sendOtpEmail = async (toEmail: string, otpCode: string): Promise<bo
   }
 };
 
+
+/** An administrator started a password reset: the person gets a new temporary password to sign in with, then changes it in Settings. */
+export const sendTempPasswordEmail = async (toEmail: string, name: string, tempPassword: string): Promise<boolean> => {
+  try {
+    await transporter.sendMail({
+      from: `"Instapost Sign Tracker" <${config.smtp.email}>`,
+      to: toEmail,
+      subject: 'Your Instapost password was reset',
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
+          <h2 style="color: #0988dd;">Your password was reset</h2>
+          <p>Hi ${String(name || '').replace(/[<>&]/g, '')}, an Instapost administrator reset your password. Sign in with this temporary password, then change it under Settings &gt; Password.</p>
+          <div style="margin: 20px 0; padding: 15px; background: #f0f7ff; border-left: 4px solid #0988dd; font-size: 20px; font-weight: bold; font-family: monospace; color: #0988dd;">${tempPassword}</div>
+          <p>If you did not expect this, contact your administrator.</p>
+        </div>
+      `,
+    });
+    return true;
+  } catch (error) {
+    console.error('[Mailer] Failed to send email:', (error as Error)?.message);
+    return false;
+  }
+};

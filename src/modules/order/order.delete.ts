@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import type { AuthRequest } from '../../middlewares/auth.middleware';
 import { Order } from './order.model';
+import { syncInstallFromRemoval } from './order.service';
 import { ClientInvoice, TechnicianInvoice } from '../invoice/invoice.model';
 import { recalculateTechTotals } from '../invoice/technicianInvoice.service';
 import { MediaDelivery, MediaTask } from '../ops/ops.model';
@@ -34,6 +35,7 @@ export const deleteOrder = asyncHandler(async (req: Request, res: Response) => {
   }
 
   await Order.deleteOne({ _id: order._id });
+  await syncInstallFromRemoval(order, true);
   if (!/^(installed|removed|completed|cancell?ed)$/i.test(String(order.status))) await logOrderMove(order, 'Released', 'order deleted, back in available stock');
 
   for (const t of techInvoices) {

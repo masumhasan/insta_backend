@@ -5,7 +5,8 @@ import { NotificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/apiError';
 import { formatUsDate, usDatesInText } from '../../utils/formatUsDate';
 import { buildClientInvoicePdf } from './clientInvoice.pdf';
-import { loadBillTo, loadInvoiceCompany } from './invoice.company';
+import { loadBillTo, loadInvoiceCompany, loadInvoiceOptions } from './invoice.company';
+import { AppSetting } from '../ops/ops.model';
 import { Counter, nextSequence } from '../inventory/counter.model';
 import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
 import { invoiceBalance, parseRecordPayment } from './clientInvoice.payments';
@@ -60,7 +61,9 @@ const nextInvoiceNo = async () => {
     { $project: { n: { $toInt: { $substrBytes: ['$invoiceNo', 4, 20] } } } },
     { $group: { _id: null, max: { $max: '$n' } } },
   ]);
-  await Counter.updateOne({ _id: 'client-invoice' }, { $max: { seq: Math.max(7510, top?.max || 0) } }, { upsert: true });
+  // Settings > Invoicing > Invoice start number: the next hand-made invoice is numbered from it (never below an existing number).
+  const start = Number((((await AppSetting.findOne({ key: 'invoicing_settings' }).lean()) as any)?.value || {}).invoiceStartNumber) || 0;
+  await Counter.updateOne({ _id: 'client-invoice' }, { $max: { seq: Math.max(7510, top?.max || 0, start - 1) } }, { upsert: true });
   return `INV-${await nextSequence('client-invoice')}`;
 };
 
@@ -324,7 +327,13 @@ export class ClientInvoiceService {
     const inv: IClientInvoiceDocument = doc;
     const breakdown = invoiceBreakdown(inv, (await ordersForInvoices([inv])).get(String(inv.orderId)) || null);
 
-    const [company, billTo] = await Promise.all([loadInvoiceCompany(), loadBillTo(inv)]);
+    const opt = await loadInvoiceOptions();
+    const [company, billTo] = await Promise.all([loadInvoiceCompany(opt), loadBillTo(inv)]);
+    const issuedAt = new Date(inv.createdAt as any);
+    const terms =
+      opt.termsDays === null ? '' : opt.termsDays === 0 ? 'Due upon receipt' : `Net ${opt.termsDays} (due ${formatUsDate(new Date(issuedAt.getTime() + opt.termsDays * 86400000))})`;
+    // Tax / card fee wording the Sign Company chose in Settings > Invoicing.
+    const feeLabel = (l: string) => (l === 'Tax' && opt.taxLabel ? opt.taxLabel : l === 'Card processing fee' && opt.ccLabel ? opt.ccLabel : l);
     const buffer = await buildClientInvoicePdf({
       company,
       invoiceNo: inv.invoiceNo,
@@ -338,11 +347,14 @@ export class ClientInvoiceService {
       code: inv.orderId || inv.invoiceNo,
       address: inv.address || '',
       services: breakdown.lineItems.map((li) => ({ label: li.label, quantity: li.quantity, total: Number(li.total) })),
-      fees: breakdown.feeLines,
+      fees: breakdown.feeLines.map((f) => ({ ...f, label: feeLabel(f.label) })),
       total: Number(inv.price),
       payments: (inv.payments || []).map((p) => ({ label: `${formatUsDate(p.date)} ${p.method}${p.reference ? ` (${p.reference})` : ''}`, amount: Number(p.amount) })),
       refunds: (inv.refunds || []).map((r) => ({ label: `${usDatesInText(r.createdAt)} ${r.type}${r.reason ? ` - ${r.reason}` : ''}`, amount: Number(r.amount) })),
       balanceDue: invoiceBalance(inv).balanceDue,
+      terms,
+      extraInfo: opt.extraInfo,
+      memo: opt.memo,
     });
     return { filename: `${inv.invoiceNo.replace(/[^a-zA-Z0-9_-]/g, '')}.pdf`, buffer };
   }

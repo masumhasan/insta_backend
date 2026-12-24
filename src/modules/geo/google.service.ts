@@ -49,6 +49,8 @@ export async function googleGeocode(address: string): Promise<GeocodeResult | nu
     label: r.formatted_address || address,
     city: part(c, 'locality') || part(c, 'sublocality') || part(c, 'administrative_area_level_2'),
     zip: part(c, 'postal_code'),
+    state: part(c, 'administrative_area_level_1', true),
+    county: part(c, 'administrative_area_level_2'),
     precision,
   };
 }

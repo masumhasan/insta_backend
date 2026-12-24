@@ -189,11 +189,15 @@ export class InventoryReturnService {
     return { ...record.toObject(), id: String(record._id) };
   }
 
-  /** Undo a New Item that was logged by mistake (typo, wrong item): only while it still waits in the queue, and technicians only their own. */
+  /**
+   * Remove an item that still waits in the review queue (nothing has touched stock yet, so there is nothing to undo).
+   * Technicians: only their own New Item. Warehouse: New Items. Admin / Sign company: any queue type (New, Repair, Damaged).
+   */
   static async deleteNewItemReturn(id: string, user?: any) {
     const record: any = await ReturnRecord.findById(id);
     if (!record) throw new AppError('Return not found.', 404);
-    if (record.condition !== 'new_item' || record.status !== 'Pending Review') throw new AppError('Only a New Item that is still waiting in the queue can be removed.', 400);
+    if (record.status !== 'Pending Review' || record.applied) throw new AppError('Only an item that is still waiting in the queue can be removed.', 400);
+    if (record.condition !== 'new_item' && !['Admin', 'Sign company'].includes(user?.role)) throw new AppError('Only the Sign Company or Admin can remove this item from the queue.', 403);
     if (isFieldUser(user) && record.recoveredBy !== user.name) throw new AppError('You can only remove items you logged.', 403);
     await ReturnRecord.deleteOne({ _id: record._id });
     await Order.updateOne({ orderNumber: record.orderId }, { $pull: { 'specifications.foundItems': { id: String(record._id) } } });

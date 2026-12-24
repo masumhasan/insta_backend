@@ -6,7 +6,7 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { isSelf } from './user.policy';
 import { customerStats, statsOf } from './user.stats';
-import { resetUserPassword } from './user.password';
+import { resetUserPassword, sendUserReset } from './user.password';
 
 const actorOf = (req: Request) => (req as any).user;
 
@@ -67,4 +67,9 @@ export const addCrmNote = asyncHandler(async (req: Request, res: Response) => {
 export const resetPassword = asyncHandler(async (req: Request, res: Response) => {
   const result = await resetUserPassword(req.params.id as string, req.body?.password, actorOf(req));
   return ApiResponse.success(res, 200, 'Password updated', result);
+});
+
+export const sendReset = asyncHandler(async (req: Request, res: Response) => {
+  const result = await sendUserReset(req.params.id as string, actorOf(req));
+  return ApiResponse.success(res, 200, result.emailed ? 'Reset email sent' : 'Email is not available; hand over the temporary password', result);
 });

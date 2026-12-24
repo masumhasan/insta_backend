@@ -70,7 +70,7 @@ export interface IOrderDocument extends Document {
     requestedBy?: string;
   };
   /** A customer's ask to cancel (order.cancelRequest.ts); cleared when staff cancel or decline it. */
-  cancelRequest?: { status: 'requested'; reason: string; requestedBy: string; requestedById: string; requestedAt: Date };
+  cancelRequest?: { status: 'requested'; reason: string; requestedBy: string; requestedById: string; requestedAt: Date; insideBuffer?: boolean };
   /** How staff charged or waived the cancellation fee (order.cancel.ts). */
   cancelFee?: { type: 'none' | 'fixed' | 'percent'; value: number; amount: number; by: string; at: Date };
   /** Set when the Sign Company scheduled the order unpaid as Invoice Later: who approved it and when. */
@@ -115,6 +115,8 @@ export interface IOrderDocument extends Document {
     condition?: string;
     cost?: number;
     unitCode?: string;
+    /** The unit code was set by scanning that exact unit at pull time. */
+    unitScanned?: boolean;
     /** A New Item the technician added on site: the id of its return in the New Item queue. */
     returnId?: string;
   }[];
@@ -242,6 +244,7 @@ const orderSchema = new Schema<IOrderDocument>(
         condition: { type: String, default: '' },
         cost: { type: Number, default: 0 },
         unitCode: { type: String, default: '' },
+        unitScanned: { type: Boolean, default: false },
         returnId: { type: String, default: '' },
       },
     ],

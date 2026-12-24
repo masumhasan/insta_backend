@@ -13,6 +13,7 @@ import {
   getUserStats,
   getMyAgents,
   resetPassword,
+  sendReset,
 } from './user.controller';
 
 const router = Router();
@@ -30,6 +31,7 @@ router.post('/:id/team-lead-request', requestTeamLead);
 router.patch('/:id/team-lead-decision', authorizeRoles(...STAFF_ROLES), decideTeamLead);
 router.post('/:id/crm-notes', authorizeRoles(...STAFF_ROLES), addCrmNote);
 router.post('/:id/reset-password', resetPassword);
+router.post('/:id/send-reset', sendReset);
 router.delete('/:id', deleteUser);
 
 export const userRoutes = router;

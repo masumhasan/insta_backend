@@ -8,7 +8,7 @@
   ],
   "functions": {
     "api/index.ts": {
-      "includeFiles": "node_modules/pdfkit/js/**"
+      "includeFiles": "node_modules/pdfkit/**"
     }
   },
   "crons": [

@@ -37,7 +37,7 @@ export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T
     if (!d) return i;
     const codeOf = (u: any) => String(u.customBarcode || u.barcode || u.unitId || '');
     const units = (d.units || []).filter((u: any) => !u.status || u.status === 'Available').filter((u: any) => !taken.has(codeOf(u)));
-    const own = i.unitCode && i.kind !== 'post' && i.kind !== 'item' ? [String(i.unitCode)] : units.slice(0, Math.max(1, Number(i.quantity) || 1)).map(codeOf).filter(Boolean);
+    const own = i.unitCode && ((i.kind !== 'post' && i.kind !== 'item') || i.unitScanned) ? [String(i.unitCode)] : units.slice(0, Math.max(1, Number(i.quantity) || 1)).map(codeOf).filter(Boolean);
     own.forEach((c: string) => taken.add(c));
     return {
       ...i,
@@ -51,7 +51,7 @@ export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T
   return orders.map((o) => {
     if (!Array.isArray(o.pullList)) return o;
     // Lines that already carry their own unit code (signs, units) claim it first, so a line without one cannot take the same unit.
-    const taken = new Set<string>(o.pullList.filter((i: any) => i.unitCode && i.kind !== 'post' && i.kind !== 'item').map((i: any) => String(i.unitCode)));
+    const taken = new Set<string>(o.pullList.filter((i: any) => i.unitCode && ((i.kind !== 'post' && i.kind !== 'item') || i.unitScanned)).map((i: any) => String(i.unitCode)));
     return { ...o, pullList: o.pullList.map((i: any) => enrich(i, taken)) };
   });
 }

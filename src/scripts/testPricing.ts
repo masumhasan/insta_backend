@@ -4,6 +4,7 @@ import { computeTotals, DEFAULT_PRICING, withExtraCharge } from '../modules/orde
 import { customPrintPrice, itemFeeOf, normalizeSize, setupTotal } from '../modules/order/order.postMath';
 import { computeSlots, toMinutes } from '../modules/ops/ops.availability';
 import { bestDiscount } from '../modules/order/order.discounts';
+import { stateFromAddress, taxForAddress, usesTaxRegions } from '../modules/order/order.tax';
 import { travelFeeFromAreas, NO_TRAVEL_FEE } from '../modules/order/order.travel';
 import { payoutLines } from '../modules/invoice/technicianPayout.service';
 
@@ -114,3 +115,38 @@ assert.deepEqual(withExtraCharge({ totalAmount: 111.25, paymentStatus: 'Paid' },
 assert.deepEqual(withExtraCharge({ totalAmount: 111.25, paymentStatus: 'Unpaid' }, 20.5), { totalAmount: 131.75, amountSettled: 0, paymentStatus: 'Unpaid' });
 assert.equal(withExtraCharge({ totalAmount: 100, paymentStatus: 'Unpaid', amountSettled: 40 }, 10).amountSettled, 40);
 console.log('extra charge OK');
+
+// Card fee options (fixed, after-tax basis, waive above) and flat-dollar tax
+const base = { rushFee: 0, creditCardFeePct: 3, taxRatePct: 10 };
+const T = (cfgx: any) => computeTotals({ subtotal: 100, rush: false, creditCard: true, discountAmount: 0 }, { ...base, ...cfgx });
+assert.equal(T({}).creditCardFee, 3); // before tax: 3% of 100
+assert.equal(T({ ccBasis: 'after_tax' }).creditCardFee, 3.3); // 3% of 110
+assert.equal(T({ creditCardFeePct: 0, creditCardFeeFixed: 0.3 }).creditCardFee, 0.3); // flat only
+assert.equal(T({ creditCardFeeFixed: 0.3 }).creditCardFee, 3.3); // combined
+assert.equal(T({ ccWaiveAbove: 105 }).creditCardFee, 0); // 110 before the fee is above 105
+assert.equal(T({ ccWaiveAbove: 150 }).creditCardFee, 3);
+assert.equal(T({ taxRatePct: 5, taxFlat: 2 }).taxAmount, 7); // 5% + $2
+assert.equal(T({ taxRatePct: 5, taxFlat: 2 }).totalAmount, 110); // 100 + 3 + 7
+assert.equal(computeTotals({ subtotal: 0, rush: false, creditCard: true, discountAmount: 0 }, { ...base, taxFlat: 2, creditCardFeeFixed: 0.3 }).totalAmount, 0); // nothing to charge, no flat extras
+
+// Tax regions: state + county + city stack, wrong state / unrelated rows do not apply
+const R: any[] = [
+  { taxRegion: 'state', state: 'TX', regionName: 'Texas', taxType: 'percentage', taxRate: '6.25', isActive: true },
+  { taxRegion: 'city', state: 'TX', regionName: 'Dallas', taxType: 'percentage', taxRate: '1', isActive: true },
+  { taxRegion: 'city', state: 'TX', regionName: 'Austin', taxType: 'percentage', taxRate: '1', isActive: true },
+  { taxRegion: 'county', state: 'TX', regionName: 'Dallas', taxType: 'percentage', taxRate: '0.5', isActive: false },
+  { taxRegion: 'federal', taxType: 'flat_fee', taxRate: '2', isActive: true },
+  { taxRegion: 'select', taxType: 'select', taxRate: '', isActive: false },
+];
+assert.equal(stateFromAddress('118 W Tucker St, Fort Worth, TX 76104, USA'), 'TX');
+assert.equal(stateFromAddress('213 Basil Court, Dallas, Texas 75204, United States'), 'TX');
+assert.equal(stateFromAddress('5 Main St, Charleston, West Virginia 25301'), 'WV');
+assert.equal(usesTaxRegions([R[5]]), false);
+assert.equal(usesTaxRegions(R), true);
+(async () => {
+  assert.deepEqual(await taxForAddress(R, '213 Basil Court, Dallas, Texas 75204, United States'), { pct: 7.25, flat: 2 });
+  assert.deepEqual(await taxForAddress(R, '118 W Tucker St, Fort Worth, TX 76104, USA'), { pct: 6.25, flat: 2 }); // state only, no Dallas city tax
+  assert.deepEqual(await taxForAddress(R, '1 Main St, Portland, OR 97201'), { pct: 0, flat: 2 }); // outside every state: federal only
+  assert.deepEqual(await taxForAddress(R, ''), { pct: 6.25, flat: 2 }); // estimate with no address: single configured state
+  console.log('tax regions OK');
+})();

@@ -3,6 +3,7 @@ import { AdminService } from './admin.service';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { parseGranularity } from './dashboardTrends';
+import { sendUserReset } from '../user/user.password';
 
 export const getAdmins = asyncHandler(async (req: Request, res: Response) => {
   const result = await AdminService.getAdmins(req.query);
@@ -29,4 +30,9 @@ export const deleteAdmin = asyncHandler(async (req: Request, res: Response) => {
 export const getDashboardStats = asyncHandler(async (req: Request, res: Response) => {
   const result = await AdminService.getDashboardStats(parseGranularity(req.query.granularity));
   return ApiResponse.success(res, 200, 'Dashboard stats retrieved successfully', result);
+});
+
+export const sendAdminReset = asyncHandler(async (req: Request, res: Response) => {
+  const result = await sendUserReset(req.params.id as string, (req as any).user, true);
+  return ApiResponse.success(res, 200, result.emailed ? 'Reset email sent' : 'Email is not available; hand over the temporary password', result);
 });

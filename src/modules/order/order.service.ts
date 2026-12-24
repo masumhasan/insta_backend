@@ -16,6 +16,8 @@ import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignA
 import { Coupon } from '../catalog/coupon.model';
 import { assertDueDate, canRescheduleFor, completedAtOf, computeDaysInField } from './order.dates';
 import { getReschedulePolicy } from './order.reschedulePolicy';
+import { chargePhotographerFee } from '../invoice/photographerFee';
+import { photographerView } from './order.photographerView';
 import { assertBusinessDay, assertPrintLeadTime, assertPrintTurnaround } from './order.businessDays';
 import { renewalsForOrder } from './order.renewal';
 import { listOrders, fieldVisibleClause, fieldLastDay, fieldDayStart } from './order.query';
@@ -160,7 +162,7 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * A removal order moves the install it removes along automatically: placing the removal puts an "Installed" sign
  * into "Pending Down", and marking the removal "Removed" (or "Completed") marks the install "Removed".
  */
-const syncInstallFromRemoval = async (removal: any) => {
+export const syncInstallFromRemoval = async (removal: any, deleted = false) => {
   if (removal?.type !== 'Removal') return;
   const ref = String(removal.specifications?.existingOrderId || removal.specifications?.existingOrderNumber || '');
   if (!ref) return;
@@ -169,6 +171,19 @@ const syncInstallFromRemoval = async (removal: any) => {
     $or: [{ _id: /^[0-9a-fA-F]{24}$/.test(ref) ? ref : null }, { orderNumber: ref }],
   });
   if (!install) return;
+  // A cancelled (or deleted) removal puts the sign back to Installed, unless another removal for it is still open.
+  if (deleted || /^cancell?ed$/i.test(removal.status)) {
+    if (!/^(Pending|Scheduled|Assigned) Down$/.test(install.status)) return;
+    const refs = [String(install._id), String(install.orderNumber || '')].filter(Boolean);
+    const open = await Order.exists({
+      type: 'Removal',
+      _id: { $ne: removal._id },
+      status: { $nin: ['Cancelled', 'Canceled', 'cancelled', 'Removed', 'Completed'] },
+      $or: [{ 'specifications.existingOrderId': { $in: refs } }, { 'specifications.existingOrderNumber': { $in: refs } }],
+    });
+    if (!open) { install.status = 'Installed'; await install.save(); }
+    return;
+  }
   const next = ['Removed', 'Completed'].includes(removal.status) ? 'Removed' : install.status === 'Installed' ? 'Pending Down' : '';
   if (next && install.status !== next) {
     install.status = next;
@@ -396,7 +411,7 @@ export class OrderService {
 
     const formatted = await withPullBarcodes(await withChecklists(orders.map((o: any) => formatOrder(o))));
     const agentImages = await agentImageMap(orders);
-    const rows = orders.map((o: any, i: number) => ({ ...formatted[i], agentImage: agentImages.get(String(o.agentId)) || '', nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) }));
+    const rows = await photographerView(orders.map((o: any, i: number) => ({ ...formatted[i], agentImage: agentImages.get(String(o.agentId)) || '', nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) })), currentUser);
     return {
       orders: query.latestChange === '1' ? await withLatestChange(rows) : rows,
       meta: {
@@ -417,13 +432,14 @@ export class OrderService {
     if (!(await isOrderVisibleToUser(order, currentUser))) {
       throw new AppError('Access forbidden for this order.', 403);
     }
-    return {
+    const [one] = await photographerView([{
       ...(await withPullBarcodes(await withChecklists([formatOrder(order)])))[0],
       nextStatuses: nextStatuses(order, currentUser),
       canReschedule: canRescheduleFor(order, currentUser, await getReschedulePolicy()),
       renewals: await renewalsForOrder(order),
       ...(isStaff(currentUser) ? { renewalCharges: (order as any).renewalCharges || [] } : {}),
-    };
+    }], currentUser);
+    return one;
   }
 
   static async createOrder(rawPayload: any, currentUser?: any) {
@@ -701,6 +717,7 @@ export class OrderService {
 
     // Staff cancelling a paid order refund the customer (minus an optional cancellation fee) before the cancel is saved (order.cancel.ts).
     const cancelling = isStaff(currentUser) && /^cancell?ed$/i.test(String(payload.status || '')) && !/^cancell?ed$/i.test(String(prevStatus || ''));
+    if (cancelling) await chargePhotographerFee(order, 'cancel');
     const cancellation = cancelling ? await refundOnCancel(order, { type: payload.cancellationFeeType, value: payload.cancellationFee }, currentUser?.name || 'Staff') : undefined;
     if (cancellation) recordCancel(order, cancellation, currentUser?.name || 'staff', formatUsDate(new Date()));
     await order.save();

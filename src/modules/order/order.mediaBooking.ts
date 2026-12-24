@@ -1,6 +1,6 @@
 import { resolveMediaSelection } from '../catalog/catalog.media';
 import { parseSqFt } from '../catalog/catalog.mediaPricing';
-import { assertMediaSlotFree, canBookSameDayMedia } from '../ops/ops.availability';
+import { assertMediaSlotFree, canBookSameDayMedia, tomorrowClosedFor } from '../ops/ops.availability';
 import { AppError } from '../../utils/apiError';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -16,7 +16,7 @@ export async function prepareMediaOrder(payload: any, currentUser: any): Promise
   const media = await resolveMediaSelection(specs.media, currentUser, parseSqFt(specs.approxSqFt));
   const date = String(specs.appointmentDate || '').trim();
   if (!ISO_DATE.test(date)) throw new AppError('Choose an appointment date for the media shoot.', 400);
-  const slot = await assertMediaSlotFree(date, String(specs.appointmentSlot || ''), media.durationMinutes, undefined, !(await canBookSameDayMedia(currentUser)));
+  const slot = await assertMediaSlotFree(date, String(specs.appointmentSlot || ''), media.durationMinutes, undefined, !(await canBookSameDayMedia(currentUser)), await tomorrowClosedFor(currentUser));
 
   payload.appointmentTime = `${date} ${slot}`;
   payload.onsiteDuration = media.durationMinutes;

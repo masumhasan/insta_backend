@@ -256,6 +256,7 @@ export class OrderLifecycleService {
           returnId,
           cost: Math.max(0, Number(raw.cost ?? prev?.cost) || 0),
           unitCode: String(raw.unitCode ?? prev?.unitCode ?? '').slice(0, 60),
+          unitScanned: !!prev?.unitScanned,
           checked,
           checkedAt: checked ? (justChecked ? now : prev?.checkedAt || now) : '',
           checkedBy: checked ? (justChecked ? user?.name || '' : prev?.checkedBy || '') : '',
@@ -341,7 +342,20 @@ export class OrderLifecycleService {
       if (derived.pullList?.length) order.pullList = derived.pullList as any;
     }
     const list: any[] = order.pullList || [];
-    const target = list.find((i) => !isPulled(i) && same(i));
+    // The scanned code may be one specific unit (DIR-0010-07): that exact unit becomes the one attached to the order.
+    const low = clean.toLowerCase();
+    const unit = (inv.units || []).find((u: any) => [u.customBarcode, u.barcode, u.unitId].some((c) => String(c || '').toLowerCase() === low));
+    const unitCode = unit ? String(unit.customBarcode || unit.barcode || unit.unitId || clean) : '';
+    const isRemoval = order.type === 'Removal';
+    if (unit && !isRemoval && unit.status && unit.status !== 'Available') throw new AppError(`Unit ${unitCode} is ${unit.status}, not on the shelf. Scan an available unit of "${inv.product}".`, 409);
+    const target = (unitCode && list.find((i) => !isPulled(i) && same(i) && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase())) || list.find((i) => !isPulled(i) && same(i));
+    if (target && unitCode && !isRemoval) {
+      // A unit goes on one line only: when another line of this order held it, that line takes the code this line gives up.
+      const other = list.find((i) => i !== target && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase());
+      if (other) other.unitCode = target.unitCode || '';
+      target.unitCode = unitCode;
+      target.unitScanned = true;
+    }
     if (!target) {
       throw new AppError(
         list.some(same) ? `"${inv.product}" is already verified on this order.` : `"${inv.product}" is not on this order's pull list.`,

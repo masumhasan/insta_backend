@@ -6,6 +6,9 @@ export type GeocodeResult = {
   label: string;
   city: string;
   zip: string;
+  /** 2-letter state code and county name (no "County" suffix needed), when the provider gives them. Used for sales tax regions. */
+  state?: string;
+  county?: string;
   /** address = house number matched, street = street matched only, area = city/ZIP level */
   precision: 'address' | 'street' | 'area';
 };
@@ -37,7 +40,7 @@ export const toResult = (f: any, wantedNumber: string): GeocodeResult | null => 
     : p.street || p.osm_key === 'highway'
     ? 'street'
     : 'area';
-  return { lat, lng, label: label || String(p.name || ''), city, zip, precision };
+  return { lat, lng, label: label || String(p.name || ''), city, zip, state: String(p.state || ''), county: String(p.county || ''), precision };
 };
 
 const words = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
