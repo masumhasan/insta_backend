@@ -13,6 +13,7 @@ const SETTING_WRITERS: Record<string, string[]> = {
   removal_billing: ['Admin', 'Sign company'], // How removals are billed (by item or flat fee); read by every removal order form.
   invoicing_settings: ['Admin', 'Sign company'], // Rush, card fee and sales tax rules read by every order price.
   pricing: ['Admin', 'Sign company'],
+  technician_invoicing: ['Admin', 'Sign company'], // How often installers are invoiced (weekly / bi-weekly / monthly).
   company_info: ['Admin'], // Company profile: Admin only, or an Admin acting as the Sign Company (below).
 };
 

@@ -36,6 +36,8 @@ export interface IReturnRecordDocument extends Document {
   decisionNotes?: string;
   repairCost?: number;
   shelfLocation?: string;
+  /** Shelf check-in: the warehouse scanned the item, then the BIN it was put in. */
+  checkIn?: { at: Date; by: string; itemCode: string; binCode: string } | null;
   /** Stock change made by the decision that is currently in force (null = none). */
   applied?: { inventoryId: string; available: number; installed?: number } | null;
   history: IReturnHistoryEntry[];
@@ -95,6 +97,7 @@ const returnRecordSchema = new Schema<IReturnRecordDocument>(
     decisionNotes: { type: String, default: '' },
     repairCost: { type: Number, default: 0 },
     shelfLocation: { type: String, default: '' },
+    checkIn: { type: Schema.Types.Mixed, default: null },
     applied: { type: Schema.Types.Mixed, default: null },
     history: { type: [historySchema], default: [] },
   },

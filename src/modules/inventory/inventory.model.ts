@@ -63,6 +63,9 @@ export interface IInventoryDocument extends Document {
   qrCode?: string;
   serialNo?: string;
   shelveNo?: string;
+  homeBinId?: string;
+  homeBinCode?: string;
+  binHistory?: { at: Date; by: string; from: string; to: string; reason: string }[];
   unitPrice?: string;
   rentalPrice?: string;
   removalPrice?: string;
@@ -123,6 +126,10 @@ const inventorySchema = new Schema<IInventoryDocument>(
     qrCode: { type: String, default: '' },
     serialNo: { type: String, default: '' },
     shelveNo: { type: String, default: '' },
+    /** Home BIN: where the item returns by default. Changed only through BinService.changeHomeBin (confirmation + history). */
+    homeBinId: { type: String, default: '' },
+    homeBinCode: { type: String, default: '' },
+    binHistory: { type: [{ at: Date, by: String, from: String, to: String, reason: String, _id: false }], default: [] },
     unitPrice: { type: String, default: '$100.00' },
     rentalPrice: { type: String, default: '' },
     removalPrice: { type: String, default: '' },

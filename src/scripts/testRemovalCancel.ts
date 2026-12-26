@@ -30,6 +30,20 @@ import { syncInstallFromRemoval } from '../modules/order/order.service';
     await Order.updateOne({ _id: install._id }, { status: 'Removed' });
     await syncInstallFromRemoval(await Order.findById(r2._id));
     assert.equal(await statusOf(install), 'Removed', 'a removed install is left alone');
+    // Directionals / Open House installs behave the same; a removal tied to nothing (or to a service order) changes nothing.
+    for (const type of ['For Sale Directionals', 'Open House Services']) {
+      const other = await mk(`X-${type[0]}`, type, 'Installed');
+      const rm = await mk(`XR-${type[0]}`, 'Removal', 'Pending Down', { existingOrderId: String(other._id) });
+      await syncInstallFromRemoval(rm);
+      assert.equal(await statusOf(other), 'Pending Down');
+      await Order.updateOne({ _id: rm._id }, { status: 'Cancelled' });
+      await syncInstallFromRemoval(await Order.findById(rm._id));
+      assert.equal(await statusOf(other), 'Installed', type);
+    }
+    const svc = await mk('S', 'Other Services', 'Installed');
+    await syncInstallFromRemoval(await mk('SR', 'Removal', 'Cancelled', { existingOrderId: String(svc._id) }));
+    await syncInstallFromRemoval(await mk('NR', 'Removal', 'Cancelled', {}));
+    assert.equal(await statusOf(svc), 'Installed', 'service orders are never touched');
     console.log('removal cancel OK');
   } finally {
     await Order.deleteMany({ _id: { $in: made.map((m) => m._id) } });

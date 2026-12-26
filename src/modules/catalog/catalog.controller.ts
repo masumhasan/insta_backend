@@ -110,6 +110,17 @@ export const updateServiceItem = asyncHandler(async (req: Request, res: Response
   return ApiResponse.success(res, 200, 'Service item updated successfully', data);
 });
 
+// Move a Printing list row (body: { type, id, direction: 'up' | 'down' })
+export const moveServiceItem = asyncHandler(async (req: Request, res: Response) => {
+  await CatalogService.moveServiceItem(String(req.body?.type || ''), String(req.body?.id || ''), req.body?.direction);
+  return ApiResponse.success(res, 200, 'Order updated');
+});
+
+export const moveMaterial = asyncHandler(async (req: Request, res: Response) => {
+  await CatalogService.moveMaterial(String(req.body?.id || ''), req.body?.direction);
+  return ApiResponse.success(res, 200, 'Order updated');
+});
+
 export const deleteServiceItem = asyncHandler(async (req: Request, res: Response) => {
   await CatalogService.deleteServiceItem(req.params.id as string);
   return ApiResponse.success(res, 200, 'Service item deleted successfully');

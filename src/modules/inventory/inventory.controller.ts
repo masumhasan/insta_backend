@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { InventoryService } from './inventory.service';
 import { InventoryReturnService } from './return.service';
+import { BinService } from './bin.service';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { prepareNoteMentions } from './inventory.notes';
@@ -126,4 +127,41 @@ export const updateInventoryUnit = asyncHandler(async (req: Request, res: Respon
   }
   const data = await InventoryService.updateUnit(String(req.params.id), String(req.params.unit), body);
   return ApiResponse.success(res, 200, 'Unit updated successfully', data);
+});
+
+export const listBins = asyncHandler(async (req: Request, res: Response) => {
+  const data = await BinService.list(req.query as any);
+  return ApiResponse.success(res, 200, 'BINs retrieved successfully', data);
+});
+
+export const createBin = asyncHandler(async (req: Request, res: Response) => {
+  const data = await BinService.create(req.body || {});
+  return ApiResponse.success(res, 201, 'BIN created successfully', data);
+});
+
+export const setBinActive = asyncHandler(async (req: Request, res: Response) => {
+  const data = await BinService.setActive(String(req.params.id), req.body?.active !== false);
+  return ApiResponse.success(res, 200, 'BIN updated successfully', data);
+});
+
+export const scanBin = asyncHandler(async (req: Request, res: Response) => {
+  const data = await BinService.findByScan(String(req.params.code), req.query.warehouse as string);
+  return ApiResponse.success(res, 200, 'BIN found', data);
+});
+
+export const getBinLabelPdf = asyncHandler(async (req: Request, res: Response) => {
+  const { filename, buffer } = await BinService.labelPdf(String(req.params.id));
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(buffer);
+});
+
+export const changeHomeBin = asyncHandler(async (req: Request, res: Response) => {
+  const data = await BinService.changeHomeBin(String(req.params.id), req.body || {}, (req as any).user);
+  return ApiResponse.success(res, 200, 'Home BIN saved', data);
+});
+
+export const checkInReturn = asyncHandler(async (req: Request, res: Response) => {
+  const data = await BinService.checkInReturn(String(req.params.id), req.body || {}, (req as any).user);
+  return ApiResponse.success(res, 200, 'Return checked in to its shelf', data);
 });

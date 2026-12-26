@@ -7,6 +7,9 @@ import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
 import { isFieldUser } from '../order/order.workflow';
 import { inventoryDetailsFor, processQueueItem, reverseDecision } from './return.decision';
 
+/** Where a returned item must go: its Home BIN when usable (a New Item has none yet), else the warehouse's repair or damaged area. */
+const expectedBinCode = (r: any, d: any) => (r.condition === 'repair' ? 'REPAIR' : ['damaged', 'scrap'].includes(r.condition) ? 'DAMAGED' : r.queueType === 'new_item' && r.status === 'Pending Review' ? '' : d.homeBin || '');
+
 const CONDITIONS = ['reusable', 'repair', 'damaged', 'scrap', 'new_item'];
 
 /**
@@ -50,6 +53,8 @@ export class InventoryReturnService {
       decisionNotes: r.decisionNotes || '',
       repairCost: r.repairCost || 0,
       shelfLocation: r.shelfLocation || '',
+      checkIn: r.checkIn || null,
+      expectedBin: expectedBinCode(r, detailsOf(r)),
       history: (r.history || []).map((h: any) => ({ at: h.at, by: h.by, action: h.action, fromStatus: h.fromStatus, toStatus: h.toStatus, notes: h.notes || '' })),
       createdAt: r.createdAt ? new Date(r.createdAt).toISOString().split('T')[0] : '',
     }));

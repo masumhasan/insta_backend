@@ -1,12 +1,11 @@
 import { Inventory } from '../inventory/inventory.model';
 
 /**
- * Adds the printed barcode numbers to pull-list items so the installer can check or type them in by eye:
- * `itemBarcode` (the item label) and `unitBarcodes` (the first `quantity` available unit labels).
- * It also adds where to find the item (`warehouse`, `shelfLocation`) and its `serialNo` (e.g. a lockbox).
- * `barcode` stays what was last scanned. Items are matched on itemId, else on the product name.
+ * Adds the item barcode (`itemBarcode`), where to find the item (`warehouse`, `shelfLocation`) and its `serialNo` (e.g. a lockbox).
+ * A unit barcode (`unitCode`) is only ever the unit the technician scanned from the bin: before that the line has none (the UI shows a dash).
+ * Removals are the exception: their lines list the installed units to take down. `barcode` stays what was last scanned.
  */
-export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T[]): Promise<T[]> {
+export async function withPullBarcodes<T extends { pullList?: any[]; type?: string }>(orders: T[]): Promise<T[]> {
   const items = orders.flatMap((o) => (Array.isArray(o.pullList) ? o.pullList : []));
   if (items.length === 0) return orders;
   const ids = [...new Set(items.map((i) => i.itemId).filter(Boolean))];
@@ -19,7 +18,7 @@ export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T
   const oids = [...new Set(items.map(oidOf).filter(Boolean))] as string[];
   const names = [...new Set(items.flatMap((i) => [String(i.product || '').trim(), plain(i)]).filter(Boolean))];
   const inv: any[] = await Inventory.find({ $or: [{ itemId: { $in: ids } }, { product: { $in: names } }, { _id: { $in: oids } }] })
-    .select('itemId product location shelveNo serialNo barcode customBarcode units.unitId units.barcode units.customBarcode units.status')
+    .select('itemId product location shelveNo serialNo barcode customBarcode')
     .lean();
   const byId = new Map(inv.map((d) => [d.itemId, d]));
   const byOid = new Map(inv.map((d) => [String(d._id), d]));
@@ -30,28 +29,22 @@ export async function withPullBarcodes<T extends { pullList?: any[] }>(orders: T
     const k = String(d.product || '').trim().toLowerCase();
     if (!byName.has(k) || filled(d) > filled(byName.get(k))) byName.set(k, d);
   }
-  // Each line of an order gets its own units: a code already shown on one line (its title code, or handed to an earlier line) is never reused.
-  const enrich = (i: any, taken: Set<string>) => {
+  const enrich = (i: any) => {
     if (i.condition === 'new_item') return i; // not in inventory yet: never borrow the barcode / serial / shelf of a look-alike item
     const d = byOid.get(oidOf(i) || '') || byId.get(i.itemId) || byName.get(String(i.product || '').trim().toLowerCase()) || byName.get(plain(i).toLowerCase());
     if (!d) return i;
-    const codeOf = (u: any) => String(u.customBarcode || u.barcode || u.unitId || '');
-    const units = (d.units || []).filter((u: any) => !u.status || u.status === 'Available').filter((u: any) => !taken.has(codeOf(u)));
-    const own = i.unitCode && ((i.kind !== 'post' && i.kind !== 'item') || i.unitScanned) ? [String(i.unitCode)] : units.slice(0, Math.max(1, Number(i.quantity) || 1)).map(codeOf).filter(Boolean);
-    own.forEach((c: string) => taken.add(c));
     return {
       ...i,
       warehouse: d.location || '',
       shelfLocation: d.shelveNo || '',
       serialNo: d.serialNo || '',
       itemBarcode: d.customBarcode || d.barcode || d.itemId || '',
-      unitBarcodes: own,
     };
   };
   return orders.map((o) => {
     if (!Array.isArray(o.pullList)) return o;
-    // Lines that already carry their own unit code (signs, units) claim it first, so a line without one cannot take the same unit.
-    const taken = new Set<string>(o.pullList.filter((i: any) => i.unitCode && ((i.kind !== 'post' && i.kind !== 'item') || i.unitScanned)).map((i: any) => String(i.unitCode)));
-    return { ...o, pullList: o.pullList.map((i: any) => enrich(i, taken)) };
+    // No pre-assigned unit: a unit code that was not scanned (older saved rows) is not shown.
+    const clean = (i: any) => (o.type !== 'Removal' && i.unitCode && !i.unitScanned ? { ...i, unitCode: '' } : i);
+    return { ...o, pullList: o.pullList.map((i: any) => enrich(clean(i))) };
   });
 }

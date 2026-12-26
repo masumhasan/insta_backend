@@ -44,6 +44,12 @@ export async function getPhotographerSettings(): Promise<PhotographerSettings> {
   };
 }
 
+/** `technician_invoicing.selectedInvoicing`: how often sign installers are invoiced (weekly, biweekly or monthly; monthly until chosen). */
+export async function getTechnicianInvoicing(): Promise<string> {
+  const v = String((await read('technician_invoicing')).selectedInvoicing || '');
+  return ['weekly', 'biweekly', 'monthly'].includes(v) ? v : 'monthly';
+}
+
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 /** The invoice period (ISO days) a photographer's work on `now` falls in: weekly Mon-Sun, bi-weekly 1-15 / 16-end, otherwise the month. */

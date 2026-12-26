@@ -65,20 +65,13 @@ const addonRows = (list: unknown): Row[] =>
     .filter((a) => a.name)
     .map((a) => base(`addon-${a.id}`, a.name, { kind: 'addon', group: 'Add-On Services', groupNote: 'Selected by Agent' }));
 
-/** One tick per sign; each line shows the barcode of its inventory unit (the available units in order, blank when the item has none). */
+/** One tick per sign. A line has no unit barcode (the UI shows a dash) until the technician scans a unit from the bin. */
 async function signRows(rows: Row[], specs: any): Promise<Row[]> {
-  const oid = (b: Row) => /^sign-([0-9a-f]{24})$/i.exec(String(b.id))?.[1];
-  const oids = rows.map(oid).filter(Boolean) as string[];
-  const names = rows.map((b) => String(b.product || '').trim()).filter(Boolean);
-  const inv: any[] = rows.length ? await Inventory.find({ $or: [{ _id: { $in: oids } }, { product: { $in: names } }] }).select('product units.unitId units.barcode units.customBarcode units.status').lean() : [];
   const out: Row[] = [];
   for (const b of rows) {
-    const d = inv.find((x) => String(x._id) === oid(b)) || inv.find((x) => String(x.product || '').trim().toLowerCase() === String(b.product || '').trim().toLowerCase());
-    const units = (d?.units || []).filter((u: any) => !u.status || u.status === 'Available');
     const n = Math.max(1, Math.min(50, Number(b.quantity) || 1));
     for (let i = 1; i <= n; i++) {
-      const u = units[i - 1];
-      out.push(base(`${b.id}-${i}`, n > 1 ? `${b.product} #${i}` : String(b.product || 'Sign'), { itemId: b.itemId || '', unitCode: u ? u.customBarcode || u.barcode || u.unitId || '' : '', owner: b.owner || '', instruction: b.instruction || '', imageUrl: b.imageUrl || '', kind: 'sign', group: String(b.product || 'Signs'), groupImage: b.imageUrl || '', checked: !!b.checked }));
+      out.push(base(`${b.id}-${i}`, n > 1 ? `${b.product} #${i}` : String(b.product || 'Sign'), { itemId: b.itemId || '', owner: b.owner || '', instruction: b.instruction || '', imageUrl: b.imageUrl || '', kind: 'sign', group: String(b.product || 'Signs'), groupImage: b.imageUrl || '', checked: !!b.checked }));
     }
   }
   return [...out, ...addonRows(specs?.addons)];

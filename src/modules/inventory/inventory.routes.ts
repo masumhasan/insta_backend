@@ -22,6 +22,13 @@ import {
   deleteInventoryUnits,
   getInventoryUnitHistory,
   updateInventoryUnit,
+  listBins,
+  createBin,
+  setBinActive,
+  scanBin,
+  getBinLabelPdf,
+  changeHomeBin,
+  checkInReturn,
 } from './inventory.controller';
 
 const router = Router();
@@ -36,9 +43,16 @@ router.get('/returns', fieldTeam, getReturns);
 router.get('/returns/expected', fieldTeam, getExpectedReturns);
 router.post('/returns', fieldTeam, createReturn);
 router.patch('/returns/:id', stockWriters, processQueueItem);
+router.post('/returns/:id/check-in', stockWriters, checkInReturn);
 router.delete('/returns/:id', fieldTeam, deleteNewItemReturn);
 // Only the platform Admin (also while acting as a Sign Company) can undo a queue decision made in error.
 router.post('/returns/:id/reverse', (req: AuthRequest, res, next) => (req.impersonatedBy ? next() : authorizeRoles('Admin')(req, res, next)), reverseQueueDecision);
+// Shelf BINs (must be registered before the /:id routes). Reads: every signed-in role; writes: staff and warehouse.
+router.get('/bins', listBins);
+router.get('/bins/scan/:code', scanBin);
+router.get('/bins/:id/label-pdf', getBinLabelPdf);
+router.post('/bins', stockWriters, createBin);
+router.patch('/bins/:id', stockWriters, setBinActive);
 router.post('/import-csv', stockWriters, importInventoryCsv);
 router.post('/', stockWriters, createInventoryItem);
 router.get('/:id', getInventoryItem);
@@ -48,6 +62,7 @@ router.get('/:id/label-pdf', getInventoryLabelPdf);
 router.patch('/:id', stockWriters, updateInventoryItem);
 // Only the platform Admin (also while acting as a Sign Company) can delete an item for good; the Sign Company and warehouse mark it Inactive instead.
 router.delete('/:id', (req: AuthRequest, res, next) => (req.impersonatedBy ? next() : authorizeRoles('Admin')(req, res, next)), deleteInventoryItem);
+router.patch('/:id/home-bin', stockWriters, changeHomeBin);
 router.patch('/:id/adjust', stockWriters, adjustStock);
 router.post('/:id/units', stockWriters, generateInventoryUnits);
 router.get('/:id/units/:unit/history', stockWriters, getInventoryUnitHistory);

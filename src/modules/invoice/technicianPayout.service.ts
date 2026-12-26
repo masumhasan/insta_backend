@@ -5,7 +5,7 @@ import { TechnicianInvoice } from './invoice.model';
 import { recalculateTechTotals } from './technicianInvoice.service';
 import { Counter, nextSequence } from '../inventory/counter.model';
 import { formatUsDate } from '../../utils/formatUsDate';
-import { getPhotographerSettings, invoicePeriod } from '../ops/ops.fieldSettings';
+import { getPhotographerSettings, getTechnicianInvoicing, invoicePeriod } from '../ops/ops.fieldSettings';
 import { parseSqFt, priceForSqFt, sqFtTiers } from '../catalog/catalog.mediaPricing';
 
 /**
@@ -88,11 +88,11 @@ async function nextInvoiceNumber() {
 }
 
 /**
- * The technician's pending invoice for the period `now` falls in (a new one if none is open). Installers are invoiced per month;
- * photographers follow Settings > Photographer > Invoicing (weekly, bi-weekly or monthly).
+ * The technician's pending invoice for the period `now` falls in (a new one if none is open). Installers follow the schedule chosen on the Technician
+ * invoices page and photographers Settings > Photographer > Invoicing (weekly, bi-weekly or monthly).
  */
 export async function openInvoiceFor(tech: any, now = new Date()) {
-  const cycle = tech.role === 'Photographer' ? (await getPhotographerSettings()).invoicing : 'monthly';
+  const cycle = tech.role === 'Photographer' ? (await getPhotographerSettings()).invoicing : await getTechnicianInvoicing();
   const { start: periodStart, end: periodEnd } = invoicePeriod(cycle, now);
   return (
     (await TechnicianInvoice.findOne({ technicianEmail: tech.email, role: tech.role, status: 'pending', periodStart, periodEnd })) ||

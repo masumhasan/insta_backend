@@ -255,7 +255,8 @@ export class OrderLifecycleService {
           condition: newItem ? 'new_item' : String(raw.condition ?? prev?.condition ?? '').slice(0, 20),
           returnId,
           cost: Math.max(0, Number(raw.cost ?? prev?.cost) || 0),
-          unitCode: String(raw.unitCode ?? prev?.unitCode ?? '').slice(0, 60),
+          // A unit barcode is only what was scanned (a manual tick leaves it empty); removals list the installed units to take down.
+          unitCode: order.type === 'Removal' ? String(raw.unitCode ?? prev?.unitCode ?? '').slice(0, 60) : prev?.unitScanned ? String(prev.unitCode || '').slice(0, 60) : '',
           unitScanned: !!prev?.unitScanned,
           checked,
           checkedAt: checked ? (justChecked ? now : prev?.checkedAt || now) : '',
@@ -310,7 +311,7 @@ export class OrderLifecycleService {
       id: order.orderNumber,
       _id: order._id.toString(),
       status: order.status,
-      pullList: (await withPullBarcodes([{ pullList: (order.toObject() as any).pullList }]))[0].pullList,
+      pullList: (await withPullBarcodes([{ type: order.type, pullList: (order.toObject() as any).pullList }]))[0].pullList,
       missingItems: order.missingItems || [],
       readyForInstall: !!order.pullReadyAt,
       readyForInstallAt: order.pullReadyAt ? order.pullReadyAt.toISOString() : '',
@@ -350,9 +351,8 @@ export class OrderLifecycleService {
     if (unit && !isRemoval && unit.status && unit.status !== 'Available') throw new AppError(`Unit ${unitCode} is ${unit.status}, not on the shelf. Scan an available unit of "${inv.product}".`, 409);
     const target = (unitCode && list.find((i) => !isPulled(i) && same(i) && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase())) || list.find((i) => !isPulled(i) && same(i));
     if (target && unitCode && !isRemoval) {
-      // A unit goes on one line only: when another line of this order held it, that line takes the code this line gives up.
-      const other = list.find((i) => i !== target && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase());
-      if (other) other.unitCode = target.unitCode || '';
+      // A unit goes on one line only.
+      if (list.some((i) => i !== target && i.unitScanned && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase())) throw new AppError(`Unit ${unitCode} is already scanned on another line of this order.`, 409);
       target.unitCode = unitCode;
       target.unitScanned = true;
     }
@@ -372,7 +372,7 @@ export class OrderLifecycleService {
       order.pullReadyBy = '';
     }
     await order.save();
-    return { _id: order._id.toString(), verified: inv.product, pullList: (await withPullBarcodes([{ pullList: (order.toObject() as any).pullList }]))[0].pullList, remaining: list.filter((i) => !isPulled(i)).length };
+    return { _id: order._id.toString(), verified: inv.product, pullList: (await withPullBarcodes([{ type: order.type, pullList: (order.toObject() as any).pullList }]))[0].pullList, remaining: list.filter((i) => !isPulled(i)).length };
   }
 
   static async importCsvRows(rows: any[]) {

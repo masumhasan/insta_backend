@@ -19,7 +19,7 @@ const ALLOWED_DESIGN_MIMES = new Set([
 export const uploadImage = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB max per image
+    fileSize: 25 * 1024 * 1024, // 25MB hard cap; portals shrink photos in the browser first (Vercel bodies are capped near 4.5MB)
     files: 10,
   },
   fileFilter: (_req, file, cb) => {

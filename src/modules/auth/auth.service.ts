@@ -185,7 +185,7 @@ export class AuthService {
 
     const { NotificationService } = await import('../notification/notification.service');
     await NotificationService.safeNotify({
-      recipientRole: 'Admin',
+      recipientRole: 'Sign company', // Admin also reads Sign company notifications; both can approve sign-ups
       title: `New User Registered: ${user.name}`,
       message: `${user.email} (${user.role}) created an account.`,
       type: 'approval',

@@ -15,6 +15,8 @@ import {
   createMaterial,
   updateMaterial,
   deleteMaterial,
+  moveMaterial,
+  moveServiceItem,
   getPackages,
   createPackage,
   updatePackage,
@@ -53,6 +55,7 @@ router.delete('/warehouses/:id', staffOnly, deleteWarehouse);
 // Materials
 router.get('/materials', getMaterials);
 router.post('/materials', warehouseWriters, createMaterial);
+router.patch('/materials/reorder', staffOnly, moveMaterial);
 router.patch('/materials/:id', warehouseWriters, updateMaterial);
 router.delete('/materials/:id', staffOnly, deleteMaterial);
 
@@ -81,6 +84,7 @@ router.get('/media-offerings', getMediaOfferings);
 // Procurement expenses between two dates, with a total per category (?from=YYYY-MM-DD&to=YYYY-MM-DD; default = this year to today).
 router.get('/procurement/summary', staffOnly, getProcurementSummary);
 router.post('/items', staffOnly, guardItemType, createServiceItem);
+router.patch('/items/reorder', staffOnly, moveServiceItem);
 router.patch('/items/:id', staffOnly, guardItemType, updateServiceItem);
 router.delete('/items/:id', staffOnly, guardItemType, deleteServiceItem);
 

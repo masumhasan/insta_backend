@@ -34,6 +34,8 @@ export interface IServiceItemDocument extends Document {
   imageUrl?: string;
   publicId?: string;
   options?: any;
+  /** Position in a Printing list (Sizes, Sign Types, Options, Delivery/Pickup Methods), set by the move up / down arrows. */
+  sortOrder?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -79,6 +81,7 @@ const serviceItemSchema = new Schema<IServiceItemDocument>(
     imageUrl: { type: String, default: '' },
     publicId: { type: String, default: '' },
     options: { type: Schema.Types.Mixed, default: {} },
+    sortOrder: { type: Number },
   },
   { timestamps: true }
 );

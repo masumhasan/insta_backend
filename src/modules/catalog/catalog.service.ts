@@ -14,7 +14,13 @@ import { assertInstallerRate } from './catalog.installerRates';
 import { cascadeRename } from './catalog.rename';
 import { assertPrintTemplate } from './catalog.printTemplates';
 import { assertPostType } from '../inventory/inventory.postTypes';
+import { bySortOrder, moveRow, nextSortOrder, SORTABLE_ITEM_TYPES } from './catalog.sort';
 import { packServiceArea, serviceAreaFields } from './catalog.serviceAreas';
+
+const MATERIAL_DEFAULT_SORT = { createdAt: -1, _id: -1 } as const;
+// Sign types read in the order they were added (the newest is the last number); everything else is newest first.
+export const itemDefaultSort = (type: string) => ({ createdAt: type === 'sign_type' ? 1 : -1 }) as Record<string, 1 | -1>;
+const isSortable = (type: unknown): boolean => (SORTABLE_ITEM_TYPES as readonly string[]).includes(String(type));
 
 export class CatalogService {
   // Warehouses
@@ -55,10 +61,10 @@ export class CatalogService {
       ];
     }
 
-    const [total, materials] = await Promise.all([
-      Material.countDocuments(filter),
-      Material.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
-    ]);
+    // The list is short: sort it in the admin's own order (see catalog.sort.ts), then cut the page.
+    const all = (await Material.find(filter).sort(MATERIAL_DEFAULT_SORT).lean()).sort(bySortOrder);
+    const total = all.length;
+    const materials = all.slice(skip, skip + limit);
 
     const formatted = materials.map((m: any) => ({
       id: m._id.toString(),
@@ -90,13 +96,14 @@ export class CatalogService {
   }
 
   static async createMaterial(payload: any) {
-    const data = { ...payload };
+    const data = { ...payload, sortOrder: await nextSortOrder(Material, {}, MATERIAL_DEFAULT_SORT) };
     if (data.signTypes !== undefined) data.signTypes = await CatalogService.cleanSignTypes(data.signTypes);
     return CatalogService.materialOut(await Material.create(data));
   }
 
   static async updateMaterial(id: string, payload: any) {
     const data = { ...payload };
+    delete data.sortOrder; // only the move arrows change the order
     if (data.signTypes !== undefined) data.signTypes = await CatalogService.cleanSignTypes(data.signTypes);
     const m = await Material.findByIdAndUpdate(id, data, { new: true });
     if (!m) throw new AppError('Material not found.', 404);
@@ -325,9 +332,11 @@ export class CatalogService {
   static async getServiceItems(type: string, viewer?: { role?: string }) {
     const staffViewer = isStaff(viewer as any);
     // Sign types read in the order they were added (the newest is the last number); everything else is newest first.
-    const found = await ServiceItem.find({ type }).sort({ createdAt: type === 'sign_type' ? 1 : -1 }).lean();
+    const found = await ServiceItem.find({ type }).sort(itemDefaultSort(type)).lean();
     // Services follow their Display Order (lower first) when set, otherwise newest first.
-    const items = type === 'settings_service' ? found.sort(byDisplayOrder((i: any) => i.options?.displayOrder)) : found;
+    const items = type === 'settings_service'
+      ? found.sort(byDisplayOrder((i: any) => i.options?.displayOrder))
+      : isSortable(type) ? found.sort(bySortOrder) : found;
     const rows = items.map((i: any) => ({
       ...(type === 'trip_charge' ? serviceAreaFields(i.options) : {}),
       createdAt: i.createdAt,
@@ -371,6 +380,8 @@ export class CatalogService {
     if (data.type === 'installer_charge') await assertInstallerRate(data);
     if (data.type === 'print_template') assertPrintTemplate(data);
     if (data.type === 'post_type') assertPostType(data);
+    delete data.sortOrder;
+    if (isSortable(data.type)) data.sortOrder = await nextSortOrder(ServiceItem, { type: data.type }, itemDefaultSort(data.type));
     const item = await ServiceItem.create(data);
     // Renaming a built-in post type: `options.replaces` is the built-in drawing name it takes over, so items using the old name follow.
     if (data.type === 'post_type' && data.options?.replaces) await cascadeRename('post_type', String(data.options.replaces), String(data.name));
@@ -390,6 +401,7 @@ export class CatalogService {
 
     const { hasImageUpdate, imageUrl, publicId } = extractImageFields(payload);
     const data = { ...payload };
+    delete data.sortOrder; // only the move arrows change the order
     if (existing.type === 'post_type') assertPostType({ name: data.name ?? existing.name, options: data.options ?? existing.options });
     if (existing.type === 'print_template') {
       assertPrintTemplate({ category: data.category ?? existing.category, imageUrl: hasImageUpdate ? imageUrl : existing.imageUrl, options: data.options ?? existing.options });
@@ -424,6 +436,14 @@ export class CatalogService {
       publicId: item!.publicId || '',
     };
   }
+
+  /** Move one Printing list row up or down (Sizes, Sign Types, Options, Delivery/Pickup Methods). */
+  static async moveServiceItem(type: string, id: string, direction: unknown) {
+    if (!isSortable(type)) throw new AppError(`Items of type "${type}" cannot be reordered.`, 400);
+    await moveRow(ServiceItem, { type }, itemDefaultSort(type), id, direction);
+  }
+
+  static moveMaterial = (id: string, direction: unknown) => moveRow(Material, {}, MATERIAL_DEFAULT_SORT, id, direction);
 
   static async deleteServiceItem(id: string) {
     const existing = await ServiceItem.findById(id);

@@ -24,7 +24,7 @@ export async function inventoryDetailsFor(records: any[]) {
   const ids = records.map((r) => r.inventoryId).filter((i) => OID.test(String(i || '')));
   const names = records.filter((r) => !OID.test(String(r.inventoryId || ''))).map((r) => String(r.itemName || '').trim()).filter(Boolean);
   const docs: any[] = await Inventory.find({ $or: [{ _id: { $in: ids } }, { product: { $in: names } }] })
-    .select('product itemType owner barcode customBarcode itemId serialNo location')
+    .select('product itemType owner barcode customBarcode itemId serialNo location imageUrl homeBinCode')
     .lean();
   const byId = new Map(docs.map((d) => [String(d._id), d]));
   const byName = new Map<string, any>();
@@ -39,6 +39,8 @@ export async function inventoryDetailsFor(records: any[]) {
       barcode: d?.customBarcode || d?.barcode || d?.itemId || r.barcode || '',
       serialNo: d?.serialNo || r.serialNo || '',
       warehouse: d?.location || r.warehouse || '',
+      imageUrl: d?.imageUrl || '',
+      homeBin: d?.homeBinCode || '',
       inventoryId: waiting ? '' : r.inventoryId || '', // only a stored link: the name match above is for display, never for stock
     };
   };

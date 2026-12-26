@@ -11,6 +11,8 @@ export interface IMaterialDocument extends Document {
   purchaseDate: string;
   receivedDate: string;
   unitCost: number;
+  /** Position in the Printing > Materials list (set by the move up / down arrows). */
+  sortOrder?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -25,6 +27,7 @@ const materialSchema = new Schema<IMaterialDocument>(
     purchaseDate: { type: String, default: () => new Date().toISOString().split('T')[0] },
     receivedDate: { type: String, default: () => new Date().toISOString().split('T')[0] },
     unitCost: { type: Number, default: 0 },
+    sortOrder: { type: Number },
   },
   { timestamps: true }
 );

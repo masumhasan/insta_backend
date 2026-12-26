@@ -141,12 +141,30 @@ const R: any[] = [
 assert.equal(stateFromAddress('118 W Tucker St, Fort Worth, TX 76104, USA'), 'TX');
 assert.equal(stateFromAddress('213 Basil Court, Dallas, Texas 75204, United States'), 'TX');
 assert.equal(stateFromAddress('5 Main St, Charleston, West Virginia 25301'), 'WV');
-assert.equal(usesTaxRegions([R[5]]), false);
+assert.equal(usesTaxRegions(undefined), false); // Sales Taxes never saved: legacy flat rate
+assert.equal(usesTaxRegions([R[5]]), true); // saved, nothing set up: no tax at all
 assert.equal(usesTaxRegions(R), true);
 (async () => {
   assert.deepEqual(await taxForAddress(R, '213 Basil Court, Dallas, Texas 75204, United States'), { pct: 7.25, flat: 2 });
   assert.deepEqual(await taxForAddress(R, '118 W Tucker St, Fort Worth, TX 76104, USA'), { pct: 6.25, flat: 2 }); // state only, no Dallas city tax
   assert.deepEqual(await taxForAddress(R, '1 Main St, Portland, OR 97201'), { pct: 0, flat: 2 }); // outside every state: federal only
   assert.deepEqual(await taxForAddress(R, ''), { pct: 6.25, flat: 2 }); // estimate with no address: single configured state
+  // Alabama case from the client (Huntsville): State row, City row, and a City row left without its name (ignored).
+  const addr = '104 Southside Square, Huntsville, AL 35801, USA';
+  const AL: any[] = [
+    { taxRegion: 'state', state: 'AL', regionName: 'Alabama', taxType: 'percentage', taxRate: '4', isActive: true },
+    { taxRegion: 'city', state: 'AL', regionName: 'Huntsville', taxType: 'percentage', taxRate: '2', isActive: true },
+    { taxRegion: 'city', state: 'AL', regionName: '', taxType: 'percentage', taxRate: '9', isActive: true },
+  ];
+  assert.deepEqual(await taxForAddress(AL, addr), { pct: 6, flat: 0 });
+  assert.deepEqual(await taxForAddress(AL.slice(0, 1), addr), { pct: 4, flat: 0 }); // State only
+  assert.deepEqual(await taxForAddress(AL.slice(1, 2), addr), { pct: 2, flat: 0 }); // City only
+  assert.deepEqual(await taxForAddress(AL.slice(2), addr), { pct: 0, flat: 0 }); // City row without a name: not applied
+  assert.deepEqual(await taxForAddress([], addr), { pct: 0, flat: 0 }); // no region: no tax
+  assert.deepEqual(await taxForAddress(AL, '1 Main St, Dallas, TX 75201'), { pct: 0, flat: 0 }); // other state
+  const none = computeTotals({ subtotal: 20, rush: false, creditCard: true, discountAmount: 0 }, { rushFee: 0, creditCardFeePct: 0, taxRatePct: 0 });
+  assert.equal(none.taxAmount, 0); // the portals hide the Tax line at 0
+  assert.equal(none.creditCardFee, 0); // fee off: card line hidden
+  assert.equal(none.totalAmount, 20);
   console.log('tax regions OK');
 })();

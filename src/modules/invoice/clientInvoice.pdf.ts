@@ -101,7 +101,7 @@ export function buildClientInvoicePdf(d: ClientPdfData): Promise<Buffer> {
       cells([i === 0 ? d.code : '', i === 0 ? d.address : '', s.quantity > 1 ? `${s.label} (x${s.quantity})` : s.label, money(s.total)])
     );
     if (d.fees.length) {
-      cells(['', '', 'Fees, taxes & discounts', ''], { bold: true, fill: '#f3f4f6' });
+      cells(['', '', d.fees.some((f) => /tax/i.test(f.label)) ? 'Fees, taxes & discounts' : 'Fees & discounts', ''], { bold: true, fill: '#f3f4f6' });
       d.fees.forEach((f) => cells(['', '', f.label, money(f.amount)]));
     }
 

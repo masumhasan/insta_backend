@@ -3,6 +3,7 @@ import { AppError } from '../../utils/apiError';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { normaliseAnnouncementOptions } from './catalog.announcements';
 import { cleanDisplayOrder } from './catalog.order';
+import { bySortOrder } from './catalog.sort';
 
 /**
  * Order add-ons and print options.
@@ -134,7 +135,7 @@ export async function listPrintOptions(rawTarget: unknown) {
   if (target && !(PRINT_OPTION_TARGETS as readonly string[]).includes(target)) {
     throw new AppError(`appliesTo must be one of: ${PRINT_OPTION_TARGETS.join(', ')}.`, 400);
   }
-  const rows = await ServiceItem.find({ type: 'option', 'options.active': { $ne: false } }).sort({ name: 1 }).lean();
+  const rows = (await ServiceItem.find({ type: 'option', 'options.active': { $ne: false } }).sort({ name: 1 }).lean()).sort(bySortOrder);
   return rows
     .map((r: any) => {
       const appliesTo: string[] = Array.isArray(r.options?.appliesTo) && r.options.appliesTo.length ? r.options.appliesTo : ['sign', 'rider'];

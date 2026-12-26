@@ -33,9 +33,14 @@ export function stateFromAddress(address: string): string {
   return tail ? toCode(tail) : '';
 }
 
-const isConfigured = (r: TaxRegion) => r && r.taxRegion && r.taxRegion !== 'select' && r.taxType && r.taxType !== 'select';
-/** True once the Sign Company has set up at least one tax region; until then the old flat `pricing.taxRatePct` applies. */
-export const usesTaxRegions = (regions: unknown): regions is TaxRegion[] => Array.isArray(regions) && regions.some(isConfigured);
+// A County / City row without its name can never match an address, so it counts as not set up (the Settings page flags it as incomplete).
+const isConfigured = (r: TaxRegion) =>
+  r && r.taxRegion && r.taxRegion !== 'select' && r.taxType && r.taxType !== 'select' && (!['county', 'city'].includes(r.taxRegion) || String(r.regionName || '').trim() !== '');
+/**
+ * True once the Sign Company has saved the Sales Taxes section (even with no region in it): the regions are then the only source of tax, so an empty
+ * list means no tax. Only before the section was ever saved does the old flat `pricing.taxRatePct` apply.
+ */
+export const usesTaxRegions = (regions: unknown): regions is TaxRegion[] => Array.isArray(regions);
 
 /**
  * Sales tax for a property address: every active region that covers it is added up (state + county + city stack, federal always).
