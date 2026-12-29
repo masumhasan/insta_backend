@@ -103,10 +103,10 @@ export function optimizeRouteWaypoints(params: {
   const startCoord = resolveCoordinates(primaryWh.location || primaryWh.name, `wh-${primaryWh._id}`, primaryWh);
   const endCoord = startCoord;
 
-  const stopCandidates = orders.map((o: any) => {
+  const stopCandidates = orders.flatMap((o: any) => {
     const addr = o.address || 'Dallas Dispatch Zone, TX';
     const coord = resolveCoordinates(addr, o.orderNumber || o._id?.toString() || addr, o.specifications);
-    return {
+    const base = {
       id: o.orderNumber || o._id?.toString(),
       _id: o._id?.toString(),
       orderNumber: o.orderNumber || '',
@@ -125,6 +125,20 @@ export function optimizeRouteWaypoints(params: {
       geoPrecision: coord.geoPrecision || (coord.approximate ? 'estimated' : ''),
       isRush: String(o.dueDate || '').toLowerCase() === 'rush',
     };
+    // Directional orders carry one pin per sign location: each pin is its own stop, the order's status still applies to all.
+    const pins = (Array.isArray(o.specifications?.directionalPins) ? o.specifications.directionalPins : [])
+      .filter((p: any) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng))
+      .slice(0, 20);
+    if (!pins.length) return [base];
+    return pins.map((p: any, i: number) => ({
+      ...base,
+      id: `${base.id}-P${i + 1}`,
+      name: `${String(p.label || `Pin ${i + 1}`).slice(0, 120)} (${addr})`,
+      lat: p.lat,
+      lng: p.lng,
+      approximate: false,
+      geoPrecision: 'pin',
+    }));
   });
 
   const orderedStops: typeof stopCandidates = [];
@@ -232,25 +246,6 @@ type CachedRoadResult = RoadRoute & { expires: number };
 
 const roadCache = new Map<string, CachedRoadResult>();
 
-async function osrmRoute(coordKey: string): Promise<RoadRoute | null> {
-  try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${coordKey}?overview=full&geometries=geojson&steps=false`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return null;
-    const data: any = await res.json();
-    const best = data?.routes?.[0];
-    if (data?.code !== 'Ok' || !best?.geometry?.coordinates?.length) return null;
-    return {
-      routePath: best.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng]),
-      legsKm: (best.legs || []).map((l: any) => Number(((l.distance || 0) / 1000).toFixed(1))),
-      totalDistanceKm: Number(((best.distance || 0) / 1000).toFixed(1)),
-      driveMinutes: Math.round((best.duration || 0) / 60),
-    };
-  } catch {
-    return null; // fall back to straight lines cleanly
-  }
-}
-
 export async function attachRoadGeometry(plan: ReturnType<typeof optimizeRouteWaypoints>) {
   const { waypoints } = plan;
   if (waypoints.length < 2) return plan;
@@ -260,8 +255,8 @@ export async function attachRoadGeometry(plan: ReturnType<typeof optimizeRouteWa
   let road = roadCache.get(coordKey);
   if (!road || road.expires < now) {
     road = undefined;
-    // Google Routes first (traffic-aware road network); OSRM when Google is off, errors, or the plan has more than 25 stops.
-    const found = (googleEnabled() ? await googleRoute(waypoints).catch(() => null) : null) ?? (await osrmRoute(coordKey));
+    // Google Routes (traffic-aware road network). Long plans are driven in chunks; without the key, on an error or past 100 points the plan keeps straight lines.
+    const found = googleEnabled() ? await googleRoute(waypoints).catch(() => null) : null;
     if (found) {
       road = { ...found, expires: now + 5 * 60 * 1000 };
       roadCache.set(coordKey, road);

@@ -124,7 +124,7 @@ const FLOOR_CATEGORIES: Record<string, string[]> = {
 /** A customer cannot send a subtotal below the cheapest catalog service for that order type (the catalog is the price list). */
 async function assertAboveCatalogFloor(orderType: string, subtotal: number) {
   if (orderType === 'Sign Change') {
-    // The sign company's own Change Request base price (Items & Pricing > Services) wins over the catalog.
+    // The sign company's own Change Request fee (Settings > Invoicing, setting `change_request_price`) wins over the catalog.
     const doc: any = await AppSetting.findOne({ key: 'change_request_price' }).lean();
     const base = Number(doc?.value?.price);
     if (base > 0) {

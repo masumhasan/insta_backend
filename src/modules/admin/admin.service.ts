@@ -106,6 +106,7 @@ export class AdminService {
       company: 'Instapost LLC',
       status: 'active',
       permissions: sanitizePermissions(payload.permissions),
+      mustChangePassword: true,
     });
 
     return {
@@ -136,6 +137,7 @@ export class AdminService {
     if (payload.password) {
       if (String(payload.password).length < 8) throw new AppError('Password must be at least 8 characters long.', 400);
       user.password = payload.password;
+      user.mustChangePassword = true;
       user.refreshToken = undefined; // signs them out everywhere
     }
 

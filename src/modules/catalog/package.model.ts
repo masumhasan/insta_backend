@@ -19,6 +19,9 @@ export interface IPackageDocument extends Document {
   features: { id: string; name: string }[];
   /** Onsite minutes for the Media Services schedule; 0 = sum of the featured services' durations. */
   durationMinutes?: number;
+  /** Open House / For Sale packages: the fewest and most signs a customer may choose (0 = no limit). The order form also caps it at the signs in inventory. */
+  minQuantity?: number;
+  maxQuantity?: number;
   /** Optional position on the order forms (lower first); unset packages follow in their default order. */
   displayOrder?: number | null;
   createdAt: Date;
@@ -45,6 +48,8 @@ const packageSchema = new Schema<IPackageDocument>(
     price: { type: Number, required: true, default: 0 },
     cost: { type: Number, default: 0, min: 0 },
     durationMinutes: { type: Number, default: 0, min: 0 },
+    minQuantity: { type: Number, default: 0, min: 0 },
+    maxQuantity: { type: Number, default: 0, min: 0 },
     displayOrder: { type: Number, default: null, min: 0 },
     imageUrl: { type: String, default: '' },
     publicId: { type: String, default: '' },

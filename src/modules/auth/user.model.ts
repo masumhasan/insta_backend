@@ -89,6 +89,8 @@ export interface IUserDocument extends Document {
     mentions?: string[];
   }>;
   permissions?: Record<string, boolean>;
+  /** Set when staff set/reset the password; the user must choose their own before using the portal. */
+  mustChangePassword?: boolean;
   status: 'active' | 'blocked' | 'pending_approval' | 'pending' | 'rejected';
   failedLoginAttempts: number;
   lockUntil?: Date;
@@ -160,6 +162,7 @@ const userSchema = new Schema<IUserDocument>(
       default: [],
     },
     permissions: { type: Schema.Types.Mixed, default: {} },
+    mustChangePassword: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ['active', 'blocked', 'pending_approval', 'pending', 'rejected'],

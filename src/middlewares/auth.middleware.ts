@@ -60,6 +60,13 @@ export const authenticate = async (
   }
 };
 
+/** While `mustChangePassword` is set, only these routes work (change the password, read the session, sign out, refresh). */
+const PASSWORD_CHANGE_OK = /^(\/api\/v1)?\/auth\/(me|change-password|logout|refresh-token|login)$/;
+export const enforcePasswordChange = (req: AuthRequest, _res: Response, next: NextFunction): void => {
+  if (!req.user?.mustChangePassword || req.impersonatedBy || req.method === 'OPTIONS' || PASSWORD_CHANGE_OK.test(req.path)) return next();
+  next(new AppError('Please choose a new password before continuing.', 403));
+};
+
 /**
  * Populates req.user when a valid token is present without failing unauthenticated requests.
  */

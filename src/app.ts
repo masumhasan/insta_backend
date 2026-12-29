@@ -5,7 +5,7 @@ import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import { notFoundHandler } from './middlewares/notFoundHandler';
 import { errorHandler } from './middlewares/errorHandler';
-import { optionalAuthenticate } from './middlewares/auth.middleware';
+import { optionalAuthenticate, enforcePasswordChange } from './middlewares/auth.middleware';
 import { connectDatabase } from './config/database';
 import mongoose from 'mongoose';
 import { authRoutes } from './modules/auth/auth.routes';
@@ -50,6 +50,7 @@ app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 app.use(cookieParser());
 app.use(morgan('dev'));
 app.use(optionalAuthenticate);
+app.use(enforcePasswordChange);
 
 // Health check endpoints
 app.get('/health', (_req: Request, res: Response) => {

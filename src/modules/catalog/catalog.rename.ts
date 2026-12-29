@@ -16,6 +16,8 @@ export async function cascadeRename(type: string, oldName: string, newName: stri
   if (type === 'sign_type') {
     // Sizes and delivery methods name their sign type in `category`, materials list it in `signTypes`: without this a renamed sign type loses them all.
     await ServiceItem.updateMany({ type: { $in: ['size', 'delivery_method'] }, category: exact }, { $set: { category: to } });
+    // Sizes and print options can belong to several sign types (`options.signTypes`).
+    await ServiceItem.updateMany({ type: { $in: ['size', 'option'] }, 'options.signTypes': from }, { $set: { 'options.signTypes.$[t]': to } }, { arrayFilters: [{ t: from }] });
     await Material.updateMany({ signTypes: from }, { $set: { 'signTypes.$[t]': to } }, { arrayFilters: [{ t: from }] });
   } else if (type === 'category') {
     await Inventory.updateMany({ itemType: exact }, { $set: { itemType: to } });

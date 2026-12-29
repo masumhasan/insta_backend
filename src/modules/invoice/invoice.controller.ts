@@ -3,6 +3,19 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { ApiResponse } from '../../utils/apiResponse';
 import { ClientInvoiceService } from './clientInvoice.service';
 import { TechnicianInvoiceService } from './technicianInvoice.service';
+import { runInvoiceEmails } from './invoice.email';
+import { config } from '../../config/env';
+import { AppError } from '../../utils/apiError';
+import { timingSafeEqual } from 'crypto';
+
+/** Daily invoice email job. Not a user route: guarded by CRON_SECRET (Vercel cron sends "Authorization: Bearer <CRON_SECRET>"). */
+export const runInvoiceEmailJob = asyncHandler(async (req: Request, res: Response) => {
+  if (!config.cronSecret) throw new AppError('Invoice emails are not configured. Set CRON_SECRET on the server.', 503);
+  const given = Buffer.from(String(req.headers.authorization || ''));
+  const want = Buffer.from(`Bearer ${config.cronSecret}`);
+  if (given.length !== want.length || !timingSafeEqual(given, want)) throw new AppError('Unauthorized.', 401);
+  ApiResponse.success(res, 200, 'Invoice emails processed', await runInvoiceEmails());
+});
 
 export const getClientInvoices = asyncHandler(async (req: Request, res: Response) => {
   const result = await ClientInvoiceService.getInvoices(req.query as any, (req as any).user);

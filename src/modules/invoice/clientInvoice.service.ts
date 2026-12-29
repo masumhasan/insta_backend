@@ -87,6 +87,8 @@ export const formatClientInvoice = (doc: any, order: any | null = null) => ({
   paymentDate: doc.paymentDate || '',
   paymentReference: doc.paymentReference || '',
   notes: doc.notes || '',
+  sentAt: doc.sentAt || '',
+  dueOn: doc.dueOn || '',
   ...invoiceBreakdown(doc, order),
   refunds: Array.isArray(doc.refunds) ? doc.refunds : [],
   payments: Array.isArray(doc.payments) ? doc.payments : [],
@@ -329,7 +331,8 @@ export class ClientInvoiceService {
 
     const opt = await loadInvoiceOptions();
     const [company, billTo] = await Promise.all([loadInvoiceCompany(opt), loadBillTo(inv)]);
-    const issuedAt = new Date(inv.createdAt as any);
+    const issued = inv.sentAt || inv.createdAt; // Invoice Later invoices count from the day they were emailed
+    const issuedAt = new Date(issued as any);
     const terms =
       opt.termsDays === null ? '' : opt.termsDays === 0 ? 'Due upon receipt' : `Net ${opt.termsDays} (due ${formatUsDate(new Date(issuedAt.getTime() + opt.termsDays * 86400000))})`;
     // Tax / card fee wording the Sign Company chose in Settings > Invoicing.
@@ -337,7 +340,7 @@ export class ClientInvoiceService {
     const buffer = await buildClientInvoicePdf({
       company,
       invoiceNo: inv.invoiceNo,
-      issued: formatUsDate(inv.createdAt),
+      issued: formatUsDate(issued),
       status: `${inv.payment}${inv.paymentMethod ? ` (${inv.paymentMethod})` : ''}`,
       billTo: billTo.lines,
       agent: billTo.agent,

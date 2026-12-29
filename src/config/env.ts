@@ -29,12 +29,17 @@ export const config = {
     email: process.env.OTP_EMAIL || '',
     password: process.env.OTP_APP_PASSWORD || '',
   },
+  /** Mailbox that sends invoices and payment reminders (Gmail app password). Without it the invoice email job does nothing. */
+  invoiceMail: {
+    email: (process.env.INCOICE_EMAIL || process.env.INVOICE_EMAIL || '').trim(),
+    password: (process.env.INCOICE_EMAIL_APP_PASSWORD || process.env.INVOICE_EMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
+  },
   /** Optional. Without STRIPE_SECRET_KEY the /payments endpoints answer 503 "Payments not configured". */
   stripe: {
     secretKey: (process.env.STRIPE_SECRET_KEY || '').trim(),
     publishableKey: (process.env.STRIPE_PUBLISHABLE_KEY || '').trim(),
   },
-  /** Optional. Server-side Google Maps key (Geocoding, Places New, Routes). Without it geocoding falls back to Photon and routes to OSRM. */
+  /** Optional. Server-side Google Maps key (Geocoding, Places New, Routes). Without it geocoding, address lookup and road routes are off. */
   googleMapsKey: (process.env.GOOGLE_MAPS_API_KEY || '').trim(),
   /** Optional. Shared secret for the daily renewal job (Vercel cron sends it as "Authorization: Bearer <CRON_SECRET>"). */
   cronSecret: (process.env.CRON_SECRET || '').trim(),

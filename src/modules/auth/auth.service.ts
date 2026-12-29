@@ -151,6 +151,7 @@ export class AuthService {
     if (!user) throw new AppError('User not found.', 404);
 
     user.password = newPass;
+    user.mustChangePassword = false;
     user.otp = undefined;
     user.otpExpiry = undefined;
     user.otpAttempts = 0;
@@ -212,7 +213,9 @@ export class AuthService {
       throw new AppError('Current password is incorrect.', 401);
     }
 
+    if (user.mustChangePassword && currentPassword === newPassword) throw new AppError('Choose a password different from the temporary one.', 400);
     user.password = newPassword;
+    user.mustChangePassword = false;
     await user.save();
     return { message: 'Password updated successfully.' };
   }

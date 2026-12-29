@@ -58,3 +58,20 @@ export const sendTempPasswordEmail = async (toEmail: string, name: string, tempP
     return false;
   }
 };
+
+const invoiceTransporter = config.invoiceMail.email && config.invoiceMail.password
+  ? nodemailer.createTransport({ service: 'gmail', auth: { user: config.invoiceMail.email, pass: config.invoiceMail.password } })
+  : null;
+export const invoiceMailConfigured = () => !!invoiceTransporter;
+
+/** Sends from the invoice mailbox. Returns false (never throws) so one bad address cannot stop a batch; the caller retries next run. */
+export const sendInvoiceMail = async (m: { to: string; subject: string; html: string; attachments?: { filename: string; content: Buffer }[] }): Promise<boolean> => {
+  if (!invoiceTransporter) return false;
+  try {
+    await invoiceTransporter.sendMail({ from: `"Instapost Sign Tracker" <${config.invoiceMail.email}>`, ...m });
+    return true;
+  } catch (error) {
+    console.error('[Mailer] Invoice email failed:', (error as Error)?.message);
+    return false;
+  }
+};

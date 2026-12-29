@@ -19,6 +19,7 @@ import { getReschedulePolicy } from './order.reschedulePolicy';
 import { chargePhotographerFee } from '../invoice/photographerFee';
 import { photographerView } from './order.photographerView';
 import { assertBusinessDay, assertPrintLeadTime, assertPrintTurnaround } from './order.businessDays';
+import { assertPackageQuantity } from '../catalog/catalog.packageQuantity';
 import { renewalsForOrder } from './order.renewal';
 import { listOrders, fieldVisibleClause, fieldLastDay, fieldDayStart } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
@@ -491,9 +492,11 @@ export class OrderService {
     if (specsIn.templateImage && Array.isArray(specsIn.lines)) Object.assign(specsIn, designStyleOf(specsIn)); // Template print: validate font / style / colour
     if (specsIn.printFile) specsIn.printFile = cleanPrintFile(specsIn.printFile); // the customer's uploaded print file: Cloudinary link only
     if (specsIn.postSetups !== undefined) {
-      const { setups, subtotal: postsSubtotal } = await resolvePostSetups(specsIn.postSetups, currentUser);
+      // Only a new install is priced from its posts; a Removal just carries the layout of the sign being taken down.
+      const installing = (TYPE_ALIASES[payload.type] || payload.type || 'Installation') === 'Installation';
+      const { setups, subtotal: postsSubtotal } = await resolvePostSetups(specsIn.postSetups, currentUser, installing);
       payload.specifications = { ...specsIn, postSetups: setups, ...legacyPostKeys(setups) };
-      if (!staffOrder) payload.subtotal = Number((postsSubtotal + (await priceInstallExtras(specsIn, currentUser))).toFixed(2));
+      if (installing && !staffOrder) payload.subtotal = Number((postsSubtotal + (await priceInstallExtras(specsIn, currentUser))).toFixed(2));
     }
     // Media Services from the order form: priced and timed from the catalog, appointment re-checked (no double booking).
     if ((TYPE_ALIASES[payload.type] || payload.type) === 'Media Services' && specsIn.media) {
@@ -555,6 +558,7 @@ export class OrderService {
 
     // Open orders already hold their stock, so back-to-back orders cannot ask for more than is left (inventory.reserve.ts).
     await assertStockAvailable({ type: TYPE_ALIASES[payload.type] || payload.type || 'Installation', specifications: payload.specifications });
+    if (['For Sale Directionals', 'Open House Services'].includes(TYPE_ALIASES[payload.type] || payload.type)) await assertPackageQuantity(payload.specifications);
 
     // Geocode the address up front (best effort, short timeout) so the stop can be pinned on the routing map.
     let geoSpecs: Record<string, any> = {};

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ServiceItem } from '../catalog/service.model';
 import { Material } from '../catalog/material.model';
 import { listPrintOptions } from '../catalog/catalog.addons';
+import { signTypesOf } from '../catalog/catalog.signTypes';
 import { AppError } from '../../utils/apiError';
 import { assertNoBase64 } from '../../utils/imageGuard';
 import { customPrintPrice } from './order.postMath';
@@ -79,7 +80,8 @@ export async function loadPrintCatalog(): Promise<PrintCatalog> {
     listPrintOptions(''),
   ]);
   return {
-    sizes: sizes.map((s: any) => ({ name: String(s.name || ''), price: Number(s.price) || 0, category: String(s.category || '') })),
+    // A size on several sign types counts once per sign type (the rider / panel price rule reads the sign type name).
+    sizes: sizes.flatMap((s: any) => (signTypesOf(s).length ? signTypesOf(s) : ['']).map((category) => ({ name: String(s.name || ''), price: Number(s.price) || 0, category }))),
     materials: materials.map((m: any) => ({ name: String(m.name || ''), price: Number(m.price) || 0, category: String(m.category || ''), signTypes: Array.isArray(m.signTypes) ? m.signTypes.map(String) : [] })),
     options,
   };

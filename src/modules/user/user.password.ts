@@ -18,6 +18,7 @@ export async function resetUserPassword(id: string, password: string | undefined
   if (chosen && chosen.length < 8) throw new AppError('Password must be at least 8 characters long.', 400);
   const next = chosen || randomBytes(9).toString('base64url');
   user.password = next;
+  user.mustChangePassword = true;
   user.refreshToken = undefined;
   await user.save();
   return { id: String(user._id), name: user.name, email: user.email, temporaryPassword: chosen ? undefined : next };
@@ -36,6 +37,7 @@ export async function sendUserReset(id: string, actor: any, viaAdminRoute = fals
   if (!viaAdminRoute) assertCanManage(actor, user.role, linkedAgentIds(user), 'reset the password of');
   const next = randomBytes(9).toString('base64url');
   user.password = next;
+  user.mustChangePassword = true;
   user.refreshToken = undefined;
   await user.save();
   const emailed = await sendTempPasswordEmail(user.email, user.name, next);

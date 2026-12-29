@@ -4,7 +4,7 @@ import { computeTotals, DEFAULT_PRICING, withExtraCharge } from '../modules/orde
 import { customPrintPrice, itemFeeOf, normalizeSize, setupTotal } from '../modules/order/order.postMath';
 import { computeSlots, toMinutes } from '../modules/ops/ops.availability';
 import { bestDiscount } from '../modules/order/order.discounts';
-import { stateFromAddress, taxForAddress, usesTaxRegions } from '../modules/order/order.tax';
+import { cityMatches, stateFromAddress, taxForAddress, usesTaxRegions } from '../modules/order/order.tax';
 import { travelFeeFromAreas, NO_TRAVEL_FEE } from '../modules/order/order.travel';
 import { payoutLines } from '../modules/invoice/technicianPayout.service';
 
@@ -144,6 +144,14 @@ assert.equal(stateFromAddress('5 Main St, Charleston, West Virginia 25301'), 'WV
 assert.equal(usesTaxRegions(undefined), false); // Sales Taxes never saved: legacy flat rate
 assert.equal(usesTaxRegions([R[5]]), true); // saved, nothing set up: no tax at all
 assert.equal(usesTaxRegions(R), true);
+// City names: case and spaces do not matter and the word "City" is optional on either side
+assert.ok(cityMatches('Huntsville', '104 Southside Square, Huntsville, AL 35801'));
+assert.ok(cityMatches('  HUNTSVILLE ', '104 Southside Square, huntsville, AL 35801'));
+assert.ok(cityMatches('Huntsville City', '104 Southside Square, Huntsville, AL 35801'));
+assert.ok(cityMatches('Huntsville', '1 Main St, AL', 'Huntsville City'));
+assert.ok(cityMatches('Oklahoma City', '1 Main St, Oklahoma City, OK 73102'));
+assert.ok(!cityMatches('Oklahoma City', '1 Main St, Tulsa, Oklahoma 74103')); // "City" is kept when what is left is a state name
+assert.ok(!cityMatches('Madison', '104 Southside Square, Huntsville, AL 35801'));
 (async () => {
   assert.deepEqual(await taxForAddress(R, '213 Basil Court, Dallas, Texas 75204, United States'), { pct: 7.25, flat: 2 });
   assert.deepEqual(await taxForAddress(R, '118 W Tucker St, Fort Worth, TX 76104, USA'), { pct: 6.25, flat: 2 }); // state only, no Dallas city tax
@@ -159,6 +167,9 @@ assert.equal(usesTaxRegions(R), true);
   assert.deepEqual(await taxForAddress(AL, addr), { pct: 6, flat: 0 });
   assert.deepEqual(await taxForAddress(AL.slice(0, 1), addr), { pct: 4, flat: 0 }); // State only
   assert.deepEqual(await taxForAddress(AL.slice(1, 2), addr), { pct: 2, flat: 0 }); // City only
+  const withCity = (regionName: string) => [AL[0], { ...AL[1], regionName }];
+  assert.deepEqual(await taxForAddress(withCity('Huntsville City'), addr), { pct: 6, flat: 0 }); // "City" typed: still matches
+  assert.deepEqual(await taxForAddress(withCity(' huntsville '), addr), { pct: 6, flat: 0 }); // case and spaces ignored
   assert.deepEqual(await taxForAddress(AL.slice(2), addr), { pct: 0, flat: 0 }); // City row without a name: not applied
   assert.deepEqual(await taxForAddress([], addr), { pct: 0, flat: 0 }); // no region: no tax
   assert.deepEqual(await taxForAddress(AL, '1 Main St, Dallas, TX 75201'), { pct: 0, flat: 0 }); // other state

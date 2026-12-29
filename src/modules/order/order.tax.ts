@@ -15,11 +15,23 @@ export const US_STATES: Record<string, string> = {
 
 const norm = (s: unknown) => ` ${String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 const stripCounty = (s: string) => norm(s).replace(/ county | parish /g, ' ').trim();
+const stripCity = (s: string) => norm(s).replace(/ city $/, ' ').trim();
 const toCode = (s: unknown): string => {
   const v = String(s || '').trim();
   if (US_STATES[v.toUpperCase()]) return v.toUpperCase();
   return Object.keys(US_STATES).find((k) => US_STATES[k].toLowerCase() === v.toLowerCase()) || '';
 };
+
+/**
+ * Does a City row named `name` cover this address? Case-insensitive; the word "City" is optional ("Huntsville" and "Huntsville City" both match
+ * Huntsville). shortcut: the word is only dropped when what is left is not a US state name, so "Oklahoma City" never matches "Tulsa, Oklahoma".
+ */
+export function cityMatches(name: string, text: string, geoCity = ''): boolean {
+  const n = norm(name);
+  const bare = ` ${stripCity(name)} `;
+  const names = bare !== n && bare.trim() && !toCode(bare) ? [n, bare] : [n];
+  return names.some((v) => norm(text).includes(v) || (!!geoCity && (norm(geoCity) === v || ` ${stripCity(geoCity)} ` === v)));
+}
 
 /** State code written in the address text: "..., TX 75201" first, then a full state name ("Texas"). Empty when neither is there. */
 export function stateFromAddress(address: string): string {
@@ -72,7 +84,7 @@ export async function taxForAddress(regions: TaxRegion[], address: unknown): Pro
     else if (r.taxRegion === 'state') hit = !!state && state === rowState;
     else if (!rowState || !state || rowState === state) {
       const name = String(r.regionName || '');
-      if (r.taxRegion === 'city') hit = !!name && (norm(text).includes(norm(name)) || (!!city && norm(city) === norm(name)));
+      if (r.taxRegion === 'city') hit = !!name.trim() && cityMatches(name, text, city);
       if (r.taxRegion === 'county') hit = !!name && (norm(text).includes(` ${stripCounty(name)} county `) || (!!county && stripCounty(county) === stripCounty(name)));
     }
     if (!hit) continue;

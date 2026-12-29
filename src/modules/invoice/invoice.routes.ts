@@ -14,12 +14,17 @@ import {
   updateTechnicianAppointment,
   updateTechnicianMileage,
   downloadTechnicianInvoicePdf,
+  runInvoiceEmailJob,
 } from './invoice.controller';
 
 const router = Router();
 const staffOnly = authorizeRoles(...STAFF_ROLES);
 // Client invoices are for the business and for the customers they were issued to. Installers and the warehouse never need them.
 const invoiceReaders = authorizeRoles(...STAFF_ROLES, 'Agent', 'Team Lead', 'Assistant');
+
+// Daily invoice email job (Vercel cron calls GET). Authorised by CRON_SECRET inside the handler, so it sits above `authenticate`.
+router.get('/email/run', runInvoiceEmailJob);
+router.post('/email/run', runInvoiceEmailJob);
 
 router.use(authenticate);
 

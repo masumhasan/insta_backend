@@ -50,6 +50,12 @@ export interface IClientInvoiceDocument extends Document {
   lineItems: IInvoiceLineItem[];
   refunds: IInvoiceRefund[];
   payments: IInvoicePayment[];
+  /** Invoice Later: when the invoice was emailed to the customer (ISO), the payment due day (YYYY-MM-DD) and reminder bookkeeping. */
+  sentAt: string;
+  sentTo: string;
+  dueOn: string;
+  lastReminderAt: string;
+  remindersSent: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -109,6 +115,11 @@ const clientInvoiceSchema = new Schema<IClientInvoiceDocument>(
         recordedAt: { type: String, default: '' },
       },
     ],
+    sentAt: { type: String, default: '', index: true },
+    sentTo: { type: String, default: '' },
+    dueOn: { type: String, default: '' },
+    lastReminderAt: { type: String, default: '' },
+    remindersSent: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

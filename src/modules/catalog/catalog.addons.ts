@@ -4,6 +4,7 @@ import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { normaliseAnnouncementOptions } from './catalog.announcements';
 import { cleanDisplayOrder } from './catalog.order';
 import { bySortOrder } from './catalog.sort';
+import { signTypesOf } from './catalog.signTypes';
 
 /**
  * Order add-ons and print options.
@@ -139,7 +140,7 @@ export async function listPrintOptions(rawTarget: unknown) {
   return rows
     .map((r: any) => {
       const appliesTo: string[] = Array.isArray(r.options?.appliesTo) && r.options.appliesTo.length ? r.options.appliesTo : ['sign', 'rider'];
-      return { id: String(r._id), name: r.name, price: Number(r.price) || 0, description: r.description || '', appliesTo };
+      return { id: String(r._id), name: r.name, price: Number(r.price) || 0, description: r.description || '', appliesTo, signTypes: signTypesOf(r) };
     })
     .filter((o) => !target || o.appliesTo.includes(target));
 }

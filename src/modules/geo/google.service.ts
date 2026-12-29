@@ -3,7 +3,7 @@ import type { GeocodeResult } from './geocode.service';
 
 /**
  * Google Maps Platform client (Geocoding, Places New, Routes). Server-side only: the key never reaches a browser.
- * Every call throws on failure so callers can fall back to Photon/OSRM; a genuine "no match" returns null / [].
+ * Every call throws on failure so callers can handle the outage; a genuine "no match" returns null / [].
  */
 export const googleEnabled = () => !!config.googleMapsKey;
 
@@ -137,9 +137,36 @@ export async function googleSuggest(q: string): Promise<Suggestion[]> {
 
 export type RoadRoute = { routePath: [number, number][]; legsKm: number[]; totalDistanceKm: number; driveMinutes: number };
 
-/** Routes API: one drive from the first to the last point through the ones between (Google allows 25 stops in between). */
+const MAX_POINTS = 27; // origin + 25 stops in between + destination, the Routes API limit for one request
+const MAX_CHUNKS = 4; // bounds the Routes calls (and cost) per plan
+
+/** Splits a long plan into drives of at most MAX_POINTS; each drive starts where the previous one ended. */
+export function chunkPoints<T>(points: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < points.length - 1; i += MAX_POINTS - 1) out.push(points.slice(i, i + MAX_POINTS));
+  return out;
+}
+
+/** Road route through all points in order. Long plans are driven in chunks and stitched; null when any chunk fails. */
 export async function googleRoute(points: { lat: number; lng: number }[]): Promise<RoadRoute | null> {
-  if (points.length < 2 || points.length > 27) return null;
+  const chunks = chunkPoints(points);
+  if (!chunks.length || chunks.length > MAX_CHUNKS) return null;
+  const parts = await Promise.all(chunks.map(routeChunk));
+  if (parts.some((r) => !r)) return null;
+  const [first, ...rest] = parts as RoadRoute[];
+  return rest.reduce<RoadRoute>(
+    (acc, r) => ({
+      routePath: [...acc.routePath, ...r.routePath.slice(1)], // the first point repeats the previous chunk's last
+      legsKm: [...acc.legsKm, ...r.legsKm],
+      totalDistanceKm: Number((acc.totalDistanceKm + r.totalDistanceKm).toFixed(1)),
+      driveMinutes: acc.driveMinutes + r.driveMinutes,
+    }),
+    first
+  );
+}
+
+/** Routes API: one drive from the first to the last point through the ones between. */
+async function routeChunk(points: { lat: number; lng: number }[]): Promise<RoadRoute | null> {
   const wp = (p: { lat: number; lng: number }) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
   const body = await gfetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
     method: 'POST',

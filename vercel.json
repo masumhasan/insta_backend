@@ -15,6 +15,10 @@
     {
       "path": "/payments/renewals/run",
       "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/invoices/email/run",
+      "schedule": "0 13 * * *"
     }
   ]
 }

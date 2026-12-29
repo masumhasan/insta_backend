@@ -12,6 +12,8 @@ import { shapeAcademyTopics } from './catalog.academy';
 import { byDisplayOrder, cleanDisplayOrder } from './catalog.order';
 import { assertInstallerRate } from './catalog.installerRates';
 import { cascadeRename } from './catalog.rename';
+import { applySignTypes, signTypesOf } from './catalog.signTypes';
+import { cleanPackageQuantity } from './catalog.packageQuantity';
 import { assertPrintTemplate } from './catalog.printTemplates';
 import { assertPostType } from '../inventory/inventory.postTypes';
 import { bySortOrder, moveRow, nextSortOrder, SORTABLE_ITEM_TYPES } from './catalog.sort';
@@ -145,6 +147,8 @@ export class CatalogService {
       features: p.features || [],
       linkedServices: p.linkedServices || [],
       durationMinutes: Number(p.durationMinutes) || 0,
+      minQuantity: Number(p.minQuantity) || 0,
+      maxQuantity: Number(p.maxQuantity) || 0,
     }));
   }
 
@@ -153,6 +157,7 @@ export class CatalogService {
     const data = { ...payload };
     delete data.image;
     if ('displayOrder' in data) data.displayOrder = cleanDisplayOrder(data.displayOrder);
+    cleanPackageQuantity(data);
     // Older portal builds send "everyone"; the stored value is "all".
     if (data.visibility === 'everyone') data.visibility = 'all';
     if (hasImageUpdate) {
@@ -177,6 +182,7 @@ export class CatalogService {
     const data = { ...payload };
     delete data.image;
     if ('displayOrder' in data) data.displayOrder = cleanDisplayOrder(data.displayOrder);
+    cleanPackageQuantity(data, existing);
     if (data.visibility === 'everyone') data.visibility = 'all';
     if (hasImageUpdate) {
       data.imageUrl = imageUrl;
@@ -344,6 +350,7 @@ export class CatalogService {
       type: i.type,
       name: i.name,
       category: i.category || '',
+      ...(type === 'size' || type === 'option' ? { signTypes: signTypesOf(i) } : {}),
       price: i.price,
       description: i.description || '',
       vendorName: i.options?.vendorName || '',
@@ -370,6 +377,7 @@ export class CatalogService {
       delete data.options.imageUrl;
       delete data.options.publicId;
       data.options = normaliseItemOptions(String(data.type || ''), data.options);
+      await applySignTypes(String(data.type || ''), data);
     }
     delete data.image;
     if (data.type === 'trip_charge') packServiceArea(data);
@@ -412,6 +420,7 @@ export class CatalogService {
       delete data.options.imageUrl;
       delete data.options.publicId;
       data.options = normaliseItemOptions(String(data.type || existing.type), data.options);
+      await applySignTypes(existing.type, data);
     }
     delete data.image;
     if (existing.type === 'trip_charge') packServiceArea(data, existing.options as any);

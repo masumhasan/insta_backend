@@ -99,10 +99,14 @@ export class OrderMediaService {
       Warehouse.find().sort({ createdAt: 1 }).lean(),
     ]);
 
-    // Orders finished today stay on the route (shown green) so the day's progress is visible; Cancelled never.
+    // Orders finished today stay on the route (shown green) so the day's progress is visible; Cancelled never. An older
+    // Installed / Removed one is history, and an install that is "... Down" only waits for its removal order (that order is the stop).
     const { timezone } = await getReschedulePolicy();
     const orderFilter: any = {
-      $and: [{ $or: [{ status: { $nin: ['Completed', 'Cancelled'] } }, { status: 'Completed', updatedAt: { $gte: fieldDayStart(timezone) } }] }],
+      $and: [
+        { $or: [{ status: { $nin: ['Installed', 'Removed', 'Completed', 'Cancelled'] } }, { status: { $in: ['Installed', 'Removed', 'Completed'] }, updatedAt: { $gte: fieldDayStart(timezone) } }] },
+        { $nor: [{ type: { $in: ['Installation', 'For Sale Directionals', 'Open House Services'] }, status: /^(pending|scheduled|assigned) down$/i }] },
+      ],
     };
     if (isField) {
       orderFilter.$and.push({ $or: [{ installerEmail: currentUser.email?.toLowerCase() }, { installerId: currentUser._id?.toString() }] });

@@ -319,8 +319,13 @@ export class OrderLifecycleService {
     };
   }
 
-  /** Verifies one pull item by scanning a barcode: an item barcode, a unit barcode or an item id from inventory. */
-  static async scanPullItem(id: string, code: string, user?: any) {
+  /**
+   * Verifies one pull item by scanning a barcode: an item barcode, a unit barcode or an item id from inventory.
+   * `stage: 'checklist'` is the technician on site: the scan ticks the checklist row (`checked`) instead of the pull-list verification.
+   */
+  static async scanPullItem(id: string, code: string, user?: any, stage?: string) {
+    const onSite = stage === 'checklist';
+    const done = (i: any) => (onSite ? isOriginalRow(i) || !!i.checked : isPulled(i));
     const order = await findOrderOrThrow(id);
     if (user && !(await isOrderVisibleToUser(order, user))) throw new AppError('Access forbidden for this order.', 403);
     assertNotOnPaymentHold(order);
@@ -348,9 +353,9 @@ export class OrderLifecycleService {
     const unit = (inv.units || []).find((u: any) => [u.customBarcode, u.barcode, u.unitId].some((c) => String(c || '').toLowerCase() === low));
     const unitCode = unit ? String(unit.customBarcode || unit.barcode || unit.unitId || clean) : '';
     const isRemoval = order.type === 'Removal';
-    if (unit && !isRemoval && unit.status && unit.status !== 'Available') throw new AppError(`Unit ${unitCode} is ${unit.status}, not on the shelf. Scan an available unit of "${inv.product}".`, 409);
-    const target = (unitCode && list.find((i) => !isPulled(i) && same(i) && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase())) || list.find((i) => !isPulled(i) && same(i));
-    if (target && unitCode && !isRemoval) {
+    if (!onSite && unit && !isRemoval && unit.status && unit.status !== 'Available') throw new AppError(`Unit ${unitCode} is ${unit.status}, not on the shelf. Scan an available unit of "${inv.product}".`, 409);
+    const target = (unitCode && list.find((i) => !done(i) && same(i) && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase())) || list.find((i) => !done(i) && same(i));
+    if (!onSite && target && unitCode && !isRemoval) {
       // A unit goes on one line only.
       if (list.some((i) => i !== target && i.unitScanned && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase())) throw new AppError(`Unit ${unitCode} is already scanned on another line of this order.`, 409);
       target.unitCode = unitCode;
@@ -358,21 +363,27 @@ export class OrderLifecycleService {
     }
     if (!target) {
       throw new AppError(
-        list.some(same) ? `"${inv.product}" is already verified on this order.` : `"${inv.product}" is not on this order's pull list.`,
+        list.some(same) ? `"${inv.product}" is already ${onSite ? 'ticked on the checklist' : 'verified on this order'}.` : `"${inv.product}" is not on this order's pull list.`,
         list.some(same) ? 409 : 404
       );
     }
-    target.pulled = true;
-    target.barcode = clean;
-    target.pulledAt = new Date().toISOString();
-    target.pulledBy = user?.name || '';
+    if (onSite) {
+      // A post's hardware parts are ticked with it (unless flagged missing).
+      target.checked = true;
+      if (Array.isArray(target.hardware)) target.hardware = target.hardware.map((h: any) => (h.missing ? h : { ...h, checked: true }));
+    } else {
+      target.pulled = true;
+      target.barcode = clean;
+      target.pulledAt = new Date().toISOString();
+      target.pulledBy = user?.name || '';
+    }
     order.markModified('pullList');
-    if (list.some((i) => !isPulled(i))) {
+    if (!onSite && list.some((i) => !isPulled(i))) {
       order.pullReadyAt = undefined;
       order.pullReadyBy = '';
     }
     await order.save();
-    return { _id: order._id.toString(), verified: inv.product, pullList: (await withPullBarcodes([{ type: order.type, pullList: (order.toObject() as any).pullList }]))[0].pullList, remaining: list.filter((i) => !isPulled(i)).length };
+    return { _id: order._id.toString(), verified: inv.product, pullList: (await withPullBarcodes([{ type: order.type, pullList: (order.toObject() as any).pullList }]))[0].pullList, remaining: list.filter((i) => !done(i)).length };
   }
 
   static async importCsvRows(rows: any[]) {

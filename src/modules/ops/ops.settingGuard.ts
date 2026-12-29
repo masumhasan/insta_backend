@@ -14,6 +14,7 @@ const SETTING_WRITERS: Record<string, string[]> = {
   invoicing_settings: ['Admin', 'Sign company'], // Rush, card fee and sales tax rules read by every order price.
   pricing: ['Admin', 'Sign company'],
   technician_invoicing: ['Admin', 'Sign company'], // How often installers are invoiced (weekly / bi-weekly / monthly).
+  invoice_email_state: [], // Written only by the invoice email job (nobody through the API).
   company_info: ['Admin'], // Company profile: Admin only, or an Admin acting as the Sign Company (below).
 };
 

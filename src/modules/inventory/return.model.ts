@@ -18,6 +18,7 @@ export interface IReturnHistoryEntry {
 export interface IReturnRecordDocument extends Document {
   inventoryId?: string;
   itemName: string;
+  imageUrl?: string;
   itemType?: string;
   owner?: string;
   barcode?: string;
@@ -66,6 +67,7 @@ const returnRecordSchema = new Schema<IReturnRecordDocument>(
   {
     inventoryId: { type: String, default: '' },
     itemName: { type: String, required: true, trim: true },
+    imageUrl: { type: String, default: '' },
     itemType: { type: String, default: '' },
     owner: { type: String, default: '' },
     barcode: { type: String, default: '' },

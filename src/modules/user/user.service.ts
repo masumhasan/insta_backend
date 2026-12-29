@@ -223,6 +223,7 @@ export class UserService {
       imageUrl: hasImageUpdate ? imageUrl : '',
       publicId: hasImageUpdate ? publicId : '',
       status: 'active',
+      mustChangePassword: true, // the creator chose or generated the password
     });
 
     return {

@@ -1,6 +1,7 @@
 import { ReturnRecord } from './return.model';
 import { Inventory } from './inventory.model';
 import { AppError } from '../../utils/apiError';
+import { assertNoBase64 } from '../../utils/imageGuard';
 import { NotificationService } from '../notification/notification.service';
 import { Order } from '../order/order.model';
 import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
@@ -9,6 +10,24 @@ import { inventoryDetailsFor, processQueueItem, reverseDecision } from './return
 
 /** Where a returned item must go: its Home BIN when usable (a New Item has none yet), else the warehouse's repair or damaged area. */
 const expectedBinCode = (r: any, d: any) => (r.condition === 'repair' ? 'REPAIR' : ['damaged', 'scrap'].includes(r.condition) ? 'DAMAGED' : r.queueType === 'new_item' && r.status === 'Pending Review' ? '' : d.homeBin || '');
+
+/** Photos from the pull lists of the orders the returns came from (the removal's own list, else the install it removes): `orderNumber|item name` -> image. */
+async function pullListImages(records: any[]) {
+  const nums = [...new Set(records.map((r) => String(r.orderId || '')).filter(Boolean))];
+  const out = new Map<string, string>();
+  if (!nums.length) return out;
+  const orders: any[] = await Order.find({ orderNumber: { $in: nums } }).select('orderNumber pullList specifications.existingOrderNumber').lean();
+  const installNums = orders.map((o) => o.specifications?.existingOrderNumber).filter(Boolean);
+  const installs: any[] = installNums.length ? await Order.find({ orderNumber: { $in: installNums } }).select('orderNumber pullList').lean() : [];
+  const installBy = new Map(installs.map((i) => [i.orderNumber, i.pullList || []]));
+  for (const o of orders) {
+    for (const i of [...(o.pullList || []), ...(installBy.get(o.specifications?.existingOrderNumber) || [])]) {
+      const key = `${o.orderNumber}|${String(i.product || '').trim().toLowerCase()}`;
+      if (i.imageUrl && !out.has(key)) out.set(key, i.imageUrl);
+    }
+  }
+  return out;
+}
 
 const CONDITIONS = ['reusable', 'repair', 'damaged', 'scrap', 'new_item'];
 
@@ -33,11 +52,13 @@ export class InventoryReturnService {
     }
 
     const records = await ReturnRecord.find(filter).sort({ createdAt: -1 }).lean();
-    const detailsOf = await inventoryDetailsFor(records);
+    const [detailsOf, pullImages] = await Promise.all([inventoryDetailsFor(records), pullListImages(records)]);
     const mapped = records.map((r: any) => ({
       id: r._id.toString(),
       _id: r._id.toString(),
       ...detailsOf(r), // category, owner, barcode, serialNo, warehouse and the linked inventoryId
+      // The inventory item's photo, else the photo saved with the return, else the one on the order's pull list (a New Item has no inventory row).
+      imageUrl: detailsOf(r).imageUrl || r.imageUrl || pullImages.get(`${r.orderId}|${String(r.itemName || '').trim().toLowerCase()}`) || '',
       itemName: r.itemName,
       name: r.itemName,
       orderId: r.orderId || '',
@@ -110,6 +131,7 @@ export class InventoryReturnService {
     if (!CONDITIONS.includes(cond)) throw new AppError(`Condition must be one of: ${CONDITIONS.join(', ')}.`, 400);
     const notes = String(payload.inspectionNotes ?? payload.notes ?? '').trim();
     const fieldStaff = isFieldUser(user);
+    assertNoBase64(payload.imageUrl, 'imageUrl');
 
     // A return can be linked to an order, but only one the person can see.
     let linkedOrder: any = null;
@@ -143,6 +165,7 @@ export class InventoryReturnService {
       recoveredFrom: linkedOrder?.address || payload.recoveredFrom || 'Field pickup',
       recoveredBy: user?.name || payload.recoveredBy || 'Installer',
       inspectionNotes: notes,
+      imageUrl: String(payload.imageUrl || '').trim() || inventoryDoc?.imageUrl || '',
     });
 
     await NotificationService.safeNotify({

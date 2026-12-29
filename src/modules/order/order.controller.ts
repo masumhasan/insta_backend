@@ -122,7 +122,7 @@ export const updateOrderPullList =asyncHandler(async (req: Request, res: Respons
 });
 
 export const scanPullItem = asyncHandler(async (req: Request, res: Response) => {
-  const result = await OrderLifecycleService.scanPullItem(req.params.id as string, req.body?.code, (req as any).user);
+  const result = await OrderLifecycleService.scanPullItem(req.params.id as string, req.body?.code, (req as any).user, req.body?.stage);
   return ApiResponse.success(res, 200, `Verified ${result.verified}`, result);
 });
 

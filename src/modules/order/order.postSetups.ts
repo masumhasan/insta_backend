@@ -55,8 +55,12 @@ async function catalogInstallFee() {
 const postLabelOf = (p: any) => [p.size, p.product, p.color].filter(Boolean).join(', ');
 const slotOf = (r: any): PricedSlot => ({ id: String(r._id), name: String(r.product || ''), size: String(r.size || ''), image: String(r.imageUrl || ''), owner: String(r.owner || ''), price: itemFeeOf(r) });
 
-/** Validates the post setups against inventory and prices each one on the server. */
-export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setups: PricedSetup[]; subtotal: number }> {
+/**
+ * Validates the post setups against inventory and prices each one on the server.
+ * `installing: false` (a Removal that carries the install's layout) only checks the items exist: that sign is already
+ * on the property, so today's fit / mount / ply rules and a missing Install Price must not block taking it down.
+ */
+export async function resolvePostSetups(raw: unknown, user: any, installing = true): Promise<{ setups: PricedSetup[]; subtotal: number }> {
   if (!Array.isArray(raw) || raw.length === 0) throw new AppError('Add at least one post to the order.', 400);
   if (raw.length > MAX_POSTS) throw new AppError(`An address can have at most ${MAX_POSTS} posts.`, 400);
   const ids = raw.flatMap((s: any) => [
@@ -74,7 +78,7 @@ export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setu
     const post = items.get(idOf(s?.postId));
     if (!post || !/^sign post$/i.test(String(post.itemType || ''))) throw new AppError(`Post ${n}: select a post type.`, 400);
     const installFee = money(post.installPrice) || fallbackFee;
-    if (!(installFee > 0)) throw new AppError(`Post ${n}: the install price is not configured (set an Install Price on the post or add an Installation service).`, 400);
+    if (installing && !(installFee > 0)) throw new AppError(`Post ${n}: the install price is not configured (set an Install Price on the post or add an Installation service).`, 400);
     const slots: PricedSetup['slots'] = {};
     const layout = layoutOfPost(post, layouts);
     for (const k of SLOT_KEYS) {
@@ -90,13 +94,13 @@ export async function resolvePostSetups(raw: unknown, user: any): Promise<{ setu
       if (!id) continue;
       const it = items.get(id);
       if (!it || !SLOT_TYPE[k].test(String(it.itemType || ''))) throw new AppError(`Post ${n}: the ${SLOT_NAMES[k].toLowerCase()} is not available.`, 400);
-      if (!fitsPost(it, post.product)) throw new AppError(`Post ${n}: "${it.product}" does not fit on ${post.product}.`, 400);
-      if (k !== 'main' && !riderSlotsOf(it).includes(k)) throw new AppError(`Post ${n}: "${it.product}" cannot be mounted as the ${SLOT_NAMES[k].toLowerCase()}.`, 400);
-      if (k !== 'main') assertPlyFits(plyRules, layout, k, it, `Post ${n} ${SLOT_NAMES[k].toLowerCase()}`);
+      if (installing && !fitsPost(it, post.product)) throw new AppError(`Post ${n}: "${it.product}" does not fit on ${post.product}.`, 400);
+      if (installing && k !== 'main' && !riderSlotsOf(it).includes(k)) throw new AppError(`Post ${n}: "${it.product}" cannot be mounted as the ${SLOT_NAMES[k].toLowerCase()}.`, 400);
+      if (installing && k !== 'main') assertPlyFits(plyRules, layout, k, it, `Post ${n} ${SLOT_NAMES[k].toLowerCase()}`);
       slots[k] = slotOf(it);
     }
     // Bottom Rider 2 hangs from Bottom Rider 1's bottom grommets: needs a Bottom Rider 1 that is not top-grommets-only.
-    if (slots.bottom2) {
+    if (installing && slots.bottom2) {
       const above = items.get(idOf(s?.slots?.bottom));
       if (!slots.bottom || /^(top grommets only|no grommets)$/i.test(String(above?.mountType || '').trim())) {
         throw new AppError(`Post ${n}: Bottom Rider 2 needs a Top/Bottom Grommets rider as Bottom Rider 1.`, 400);
