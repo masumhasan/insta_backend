@@ -4,6 +4,7 @@ import { AppError } from '../../utils/apiError';
 import { formatUsDate, usDatesInText } from '../../utils/formatUsDate';
 import { buildInvoicePdfBuffer, type IPdfLine } from './invoice.pdf';
 import { refreshPendingPayouts } from './technicianPayout.service';
+import { pageMeta, pageParams } from '../../utils/paginate';
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
@@ -73,7 +74,7 @@ const formatFullTechInvoice = (doc: any) => ({
 });
 
 export class TechnicianInvoiceService {
-  static async getInvoices(query: { status?: string; technician?: string; days?: any; searchQuery?: string }) {
+  static async getInvoices(query: { status?: string; technician?: string; days?: any; searchQuery?: string; page?: string; limit?: string }) {
     await refreshPendingPayouts(await TechnicianInvoice.find({ status: 'pending' }));
     const docs = await TechnicianInvoice.find({}).sort({ periodEnd: -1, createdAt: -1 }).lean();
 
@@ -107,10 +108,13 @@ export class TechnicianInvoiceService {
 
     const technicians = Array.from(new Set(docs.map((d: any) => String(d.technicianName))));
 
+    // Summary and technician names cover every invoice; only the rows are cut to the page.
+    const paging = pageParams(query);
     return {
-      invoices: rows.map(formatSummaryRow),
+      invoices: (paging ? rows.slice(paging.skip, paging.skip + paging.limit) : rows).map(formatSummaryRow),
       summary,
       technicians,
+      ...(paging ? { meta: pageMeta(rows.length, paging) } : {}),
     };
   }
 

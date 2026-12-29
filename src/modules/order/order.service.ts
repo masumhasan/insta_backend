@@ -56,7 +56,9 @@ export interface IGetOrdersQuery {
   endDate?: string;
   /** order (default) | due | completed: which date startDate/endDate filter on. */
   dateField?: string;
-  /** orderDate (default) | dueDate | completedDate */
+  /** Exact status names, comma separated (dashboard counts). Replaces `status`. */
+  statusIn?: string;
+  /** orderDate (default) | dueDate | completedDate | route (staff only) */
   sortBy?: string;
   sortDir?: string;
   page?: string | number;
@@ -342,6 +344,10 @@ export class OrderService {
       filter.status = { $regex: STATUS_GROUPS[key] || `^${escapeRegex(canonical)}$`, $options: 'i' };
     }
 
+    if (query.statusIn) {
+      filter.status = { $regex: `^(${String(query.statusIn).split(',').map((s) => escapeRegex(s.trim())).join('|')})$`, $options: 'i' };
+    }
+
     if (query.installerEmail === 'unassigned') {
       filter.installerName = { $in: ['', null] };
     } else if (query.installerEmail) {
@@ -408,7 +414,8 @@ export class OrderService {
     // Sorting and the startDate/endDate range (on the order, due or completed date) live in order.query.ts.
     const reschedulePolicy = await getReschedulePolicy();
     const fieldWindow = ['Installer', 'Photographer'].includes(currentUser?.role) ? fieldVisibleClause(fieldLastDay(reschedulePolicy.timezone), fieldDayStart(reschedulePolicy.timezone)) : null;
-    const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, fieldWindow);
+    const sequence = query.sortBy === 'route' && isStaff(currentUser) ? await OrderMediaService.routeSequence(query.installerName || 'all') : null;
+    const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, fieldWindow, sequence);
 
     const formatted = await withPullBarcodes(await withChecklists(orders.map((o: any) => formatOrder(o))));
     const agentImages = await agentImageMap(orders);

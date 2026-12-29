@@ -5,7 +5,7 @@ import { Order } from './order.model';
  *
  * Query params:
  *   sortBy   = orderDate (default, newest first) | dueDate | completedDate | orderNumber | type | address | agent
- *              | installerName | status | totalAmount
+ *              | installerName | status | totalAmount | route (staff only: route-plan visiting order, see order.service.ts)
  *   sortDir  = desc (default) | asc
  *   dateField = order (default) | due | completed   (which date startDate/endDate apply to)
  *
@@ -76,7 +76,7 @@ export function dateRangeClause(q: IListQuery): Record<string, any> | null {
 }
 
 /** Runs the list query: filter, derived due date, optional date range, sort (missing dates last) and paging. */
-export async function listOrders(filter: Record<string, any>, q: IListQuery, skip: number, limit: number, derivedMatch?: Record<string, any> | null) {
+export async function listOrders(filter: Record<string, any>, q: IListQuery, skip: number, limit: number, derivedMatch?: Record<string, any> | null, sequence?: string[] | null) {
   const field = SORT_FIELDS[String(q.sortBy || '')] || 'createdAt';
   const dir = String(q.sortDir || '').toLowerCase() === 'asc' ? 1 : -1;
   const range = dateRangeClause(q);
@@ -87,9 +87,13 @@ export async function listOrders(filter: Record<string, any>, q: IListQuery, ski
     ...(derivedMatch ? [{ $match: derivedMatch }] : []),
     ...(range ? [{ $match: range }] : []),
     { $addFields: { _sortMissing: { $cond: [{ $in: [{ $ifNull: [`$${field}`, null] }, [null, '']] }, 1, 0] } } },
+    // `sequence` (order numbers, e.g. the route plan) replaces the column sort; orders not on it come last, newest first.
+    ...(sequence
+      ? [{ $addFields: { _seq: { $indexOfArray: [sequence, '$orderNumber'] } } }, { $addFields: { _seq: { $cond: [{ $lt: ['$_seq', 0] }, sequence.length, '$_seq'] } } }]
+      : []),
     {
       $facet: {
-        rows: [{ $sort: { _sortMissing: 1, [field]: dir, createdAt: -1, _id: -1 } }, { $skip: skip }, { $limit: limit }],
+        rows: [{ $sort: sequence ? { _seq: 1, createdAt: -1, _id: -1 } : { _sortMissing: 1, [field]: dir, createdAt: -1, _id: -1 } }, { $skip: skip }, { $limit: limit }],
         total: [{ $count: 'n' }],
       },
     },

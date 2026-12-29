@@ -47,4 +47,6 @@ const logSchema = new Schema<IImpersonationLog>(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
+logSchema.index({ createdAt: -1, _id: -1 }); // newest-first paging of the change log
+
 export const ImpersonationLog = mongoose.model<IImpersonationLog>('ImpersonationLog', logSchema);

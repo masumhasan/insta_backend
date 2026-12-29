@@ -15,6 +15,24 @@ import { isFieldUser, nextStatuses } from './order.workflow';
 
 export { normalizePhotos };
 
+// Orders on a route. Orders finished today stay on it (shown green) so the day's progress is visible; Cancelled never. An older
+// Installed / Removed one is history, and an install that is "... Down" only waits for its removal order (that order is the stop).
+async function routeOrderFilter(installer: string, fieldUser?: any) {
+  const { timezone } = await getReschedulePolicy();
+  const filter: any = {
+    $and: [
+      { $or: [{ status: { $nin: ['Installed', 'Removed', 'Completed', 'Cancelled'] } }, { status: { $in: ['Installed', 'Removed', 'Completed'] }, updatedAt: { $gte: fieldDayStart(timezone) } }] },
+      { $nor: [{ type: { $in: ['Installation', 'For Sale Directionals', 'Open House Services'] }, status: /^(pending|scheduled|assigned) down$/i }] },
+    ],
+  };
+  if (fieldUser) {
+    filter.$and.push({ $or: [{ installerEmail: fieldUser.email?.toLowerCase() }, { installerId: fieldUser._id?.toString() }] });
+  } else if (installer && installer !== 'all') {
+    filter.$and.push({ $or: [{ installerEmail: installer.toLowerCase() }, { installerName: { $regex: installer, $options: 'i' } }] });
+  }
+  return { filter, timezone };
+}
+
 export class OrderMediaService {
   static async addPhoto(
     id: string,
@@ -86,6 +104,22 @@ export class OrderMediaService {
     return { id: order.orderNumber, photos: fieldPhotos(order) };
   }
 
+  /**
+   * Order numbers in the order the route plan visits them, so the Dispatch Board can be paged in the database.
+   * shortcut: no geocoding or road lookups here; an order without saved coordinates is placed by area until the Routing page has pinned it.
+   */
+  static async routeSequence(installer = 'all'): Promise<string[]> {
+    const { filter } = await routeOrderFilter(installer.trim());
+    const [orders, warehouses] = await Promise.all([
+      Order.find(filter).sort({ createdAt: 1 }).select('orderNumber address dueDate specifications').lean(),
+      Warehouse.find().sort({ createdAt: 1 }).lean(),
+    ]);
+    const { waypoints } = optimizeRouteWaypoints({ warehouses, orders, mode: 'optimize' });
+    const last = new Map<string, number>(); // a directional order has several stops: its last one places it
+    waypoints.forEach((w, i) => w.type === 'stop' && last.set(String(w.orderNumber), i));
+    return [...last.keys()].sort((a, b) => last.get(a)! - last.get(b)!);
+  }
+
   static async getRoutePlan(query: { installer?: string; mode?: string; warehouseId?: string }, currentUser?: any) {
     const mode = query.mode || 'optimize';
     const installer = (query.installer || 'all').trim();
@@ -99,20 +133,7 @@ export class OrderMediaService {
       Warehouse.find().sort({ createdAt: 1 }).lean(),
     ]);
 
-    // Orders finished today stay on the route (shown green) so the day's progress is visible; Cancelled never. An older
-    // Installed / Removed one is history, and an install that is "... Down" only waits for its removal order (that order is the stop).
-    const { timezone } = await getReschedulePolicy();
-    const orderFilter: any = {
-      $and: [
-        { $or: [{ status: { $nin: ['Installed', 'Removed', 'Completed', 'Cancelled'] } }, { status: { $in: ['Installed', 'Removed', 'Completed'] }, updatedAt: { $gte: fieldDayStart(timezone) } }] },
-        { $nor: [{ type: { $in: ['Installation', 'For Sale Directionals', 'Open House Services'] }, status: /^(pending|scheduled|assigned) down$/i }] },
-      ],
-    };
-    if (isField) {
-      orderFilter.$and.push({ $or: [{ installerEmail: currentUser.email?.toLowerCase() }, { installerId: currentUser._id?.toString() }] });
-    } else if (installer && installer !== 'all') {
-      orderFilter.$and.push({ $or: [{ installerEmail: installer.toLowerCase() }, { installerName: { $regex: installer, $options: 'i' } }] });
-    }
+    const { filter: orderFilter, timezone } = await routeOrderFilter(installer, isField ? currentUser : undefined);
 
     let orders = await Order.find(orderFilter).sort({ createdAt: 1 }).lean();
     if (isField) {

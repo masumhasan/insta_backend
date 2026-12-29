@@ -2,6 +2,7 @@ import { isValidObjectId } from 'mongoose';
 import { Review, REVIEWER_TYPES } from './review.model';
 import { User } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
+import { pageMeta, pageParams } from '../../utils/paginate';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 
 // Only public-safe fields of the tagged user ever leave the server (no email/phone).
@@ -92,7 +93,7 @@ export class ReviewService {
     return items.map(format);
   }
 
-  static async listAll(query: { search?: string; published?: string } = {}) {
+  static async listAll(query: { search?: string; published?: string; page?: unknown; limit?: unknown } = {}) {
     const filter: any = {};
     if (query.published === 'true' || query.published === 'false') filter.published = query.published === 'true';
     const term = str(query.search);
@@ -100,11 +101,11 @@ export class ReviewService {
       const rx = { $regex: escapeRegex(term), $options: 'i' };
       filter.$or = [{ reviewerName: rx }, { text: rx }];
     }
-    const items = await Review.find(filter)
-      .sort({ displayOrder: 1, createdAt: -1 })
-      .populate('taggedUser', TAGGED_FIELDS)
-      .lean();
-    return items.map(format);
+    const paging = pageParams(query);
+    const find = Review.find(filter).sort({ displayOrder: 1, createdAt: -1, _id: -1 }).populate('taggedUser', TAGGED_FIELDS);
+    if (paging) find.skip(paging.skip).limit(paging.limit);
+    const [items, total] = await Promise.all([find.lean(), paging ? Review.countDocuments(filter) : 0]);
+    return { data: items.map(format), meta: paging ? pageMeta(total, paging) : undefined };
   }
 
   static async create(payload: any, createdBy = '') {

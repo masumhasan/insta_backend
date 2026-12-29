@@ -6,6 +6,7 @@ import { Inventory } from '../inventory/inventory.model';
 import { User } from '../auth/user.model';
 import { SERVICE_TYPES } from '../order/order.revenueBreakdown';
 import { AppError } from '../../utils/apiError';
+import { pageMeta, pageParams } from '../../utils/paginate';
 
 export type ServiceOption = { group: string; label: string; value: string };
 
@@ -106,8 +107,15 @@ async function clean(payload: any) {
 }
 
 export class DiscountService {
-  static async list() {
-    return (await DiscountRule.find({}).sort({ createdAt: -1 }).lean()).map(view);
+  static async list(query: any = {}) {
+    const paging = pageParams(query);
+    const term = String(query.search || '').trim();
+    const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const filter = term ? { $or: [{ name: rx }, { serviceLabel: rx }, { targetLabels: rx }] } : {};
+    const find = DiscountRule.find(filter).sort({ createdAt: -1, _id: -1 });
+    if (paging) find.skip(paging.skip).limit(paging.limit);
+    const [rules, total] = await Promise.all([find.lean(), paging ? DiscountRule.countDocuments(filter) : 0]);
+    return { data: rules.map(view), meta: paging ? pageMeta(total, paging) : undefined };
   }
   static async create(payload: any) {
     return view(await DiscountRule.create(await clean(payload)));

@@ -3,6 +3,7 @@ import { WarehouseService } from './warehouse.service';
 import { Material } from './material.model';
 import { Package } from './package.model';
 import { Coupon } from './coupon.model';
+import { pageMeta, pageParams } from '../../utils/paginate';
 import { ServiceItem } from './service.model';
 import { AppError } from '../../utils/apiError';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
@@ -211,10 +212,16 @@ export class CatalogService {
   }
 
   // Coupons
-  static async getCoupons() {
-    const coupons = await Coupon.find().sort({ createdAt: -1 }).lean();
+  static async getCoupons(query: any = {}) {
+    const paging = pageParams(query);
+    const term = String(query.search || '').trim();
+    const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const filter = term ? { $or: [{ code: rx }, { description: rx }] } : {};
+    const find = Coupon.find(filter).sort({ createdAt: -1, _id: -1 });
+    if (paging) find.skip(paging.skip).limit(paging.limit);
+    const [coupons, total] = await Promise.all([find.lean(), paging ? Coupon.countDocuments(filter) : 0]);
     const now = new Date();
-    return coupons.map((c: any) => {
+    const data = coupons.map((c: any) => {
       const rawDate = c.validUntil || (c as any).endDate;
       let expiryDate = '12/31/2026';
       let rawExpiry = '';
@@ -251,6 +258,7 @@ export class CatalogService {
         description: c.description || 'Promotional Discount Coupon',
       };
     });
+    return { data, meta: paging ? pageMeta(total, paging) : undefined };
   }
 
   static async createCoupon(payload: any) {

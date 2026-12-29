@@ -11,6 +11,9 @@ import { applyStaffProfileFields } from './user.profile';
 import { applyLinks, linkedAgentIds } from './user.links';
 import { customerStats, statsOf } from './user.stats';
 import { notifyMentions, extractMentions } from '../notification/mentions';
+import { matchesCrm, parseCrmFilter } from './user.crmFilter';
+
+const SEARCH_FIELDS = ['name', 'email', 'phone', 'company', 'office', 'brokerage', 'crm.brokerage'];
 
 export interface IGetUsersQuery {
   role?: string;
@@ -22,6 +25,10 @@ export interface IGetUsersQuery {
   page?: string | number;
   limit?: string | number;
   sort?: string;
+  /** Comma list narrowing `searchQuery` to some of SEARCH_FIELDS (default: all of them). */
+  searchFields?: string;
+  /** JSON `{ pre, all, any }` from the CRM grid filters (user.crmFilter.ts). */
+  crmFilter?: string;
   /** "1"/"true": skip the order stats and office-name lookup (pickers only need name, role, contact). */
   light?: string;
 }
@@ -65,16 +72,25 @@ export class UserService {
     if (searchTerm) {
       // Escaped so typed "(" or "+" match literally; the "Order for Agent or Office" picker searches here.
       const rx = { $regex: searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
-      filter.$or = ['name', 'email', 'phone', 'company', 'office', 'brokerage', 'crm.brokerage'].map((f) => ({ [f]: rx }));
+      const wanted = String(query.searchFields || '').split(',').filter((f) => SEARCH_FIELDS.includes(f));
+      filter.$or = (wanted.length ? wanted : SEARCH_FIELDS).map((f) => ({ [f]: rx }));
     }
 
-    const [total, users] = await Promise.all([
-      User.countDocuments(filter),
-      (query.sort === 'name'
-        ? User.find(filter).sort({ name: 1 }).collation({ locale: 'en' })
-        : User.find(filter).sort({ createdAt: -1 })
-      ).skip(skip).limit(limit).lean(),
-    ]);
+    // `_id` breaks ties so a row cannot appear on two pages.
+    const find = () => (query.sort === 'name'
+      ? User.find(filter).sort({ name: 1, _id: 1 }).collation({ locale: 'en' })
+      : User.find(filter).sort({ createdAt: -1, _id: -1 }));
+    const crm = parseCrmFilter(query.crmFilter);
+    let total: number;
+    let users: any[];
+    if (crm) {
+      // shortcut: CRM filters work on derived values, so every matching account is read and filtered here; store those fields and query them if accounts reach thousands.
+      const matched = (await find().lean()).filter((u: any) => matchesCrm(u, crm));
+      total = matched.length;
+      users = matched.slice(skip, skip + limit);
+    } else {
+      [total, users] = await Promise.all([User.countDocuments(filter), find().skip(skip).limit(limit).lean()]);
+    }
 
     const light = ['1', 'true'].includes(String(query.light));
     const stats = light ? new Map() : await customerStats(users.filter((u: any) => u.role === 'Agent').map((u: any) => String(u._id)));

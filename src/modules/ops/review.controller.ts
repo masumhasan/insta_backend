@@ -9,8 +9,8 @@ export const getPublishedReviews = asyncHandler(async (_req: Request, res: Respo
 });
 
 export const getReviews = asyncHandler(async (req: Request, res: Response) => {
-  const data = await ReviewService.listAll(req.query as any);
-  return ApiResponse.success(res, 200, 'Reviews retrieved', data);
+  const { data, meta } = await ReviewService.listAll(req.query as any);
+  return ApiResponse.success(res, 200, 'Reviews retrieved', data, meta);
 });
 
 export const createReview = asyncHandler(async (req: Request, res: Response) => {

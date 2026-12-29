@@ -28,6 +28,7 @@ import { addExtraCharge } from './order.extraCharge';
 import { deleteOrder } from './order.delete';
 import { listReplacementFees, decideReplacementFee } from './order.replacementFee';
 import { requestCancellation, declineCancellation } from './order.cancelRequest';
+import { getPulls } from './order.pulls';
 import { addPhotoTag, getPhotoTags, setPhotoCategory } from './order.photoTags';
 import { transferInstalledOrders } from './order.transfer';
 import { checkAddress } from './order.addressCheck';
@@ -40,6 +41,8 @@ router.use(authenticate);
 router.get('/', getOrders);
 // Staff plan every installer's day; installers/photographers get only their own stops (scoped in the service). Everyone else has no routing.
 router.get('/route-plan', authorizeRoles(...STAFF_ROLES, 'Installer', 'Photographer'), getRoutePlan);
+// The installer portal's Pull List, one page at a time (order.pulls.ts).
+router.get('/pulls', authorizeRoles(...STAFF_ROLES, 'Installer', 'Photographer'), getPulls);
 router.get('/pricing', getPricing);
 router.get('/coupon-preview', previewCoupon);
 router.get('/travel-fee', previewTravelFee);

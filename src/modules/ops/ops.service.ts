@@ -1,4 +1,5 @@
 import { AppSetting, MediaTask, CalendarEvent, MediaDelivery } from './ops.model';
+import { pageMeta, pageParams } from '../../utils/paginate';
 import { NotificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/apiError';
 import { formatUsDate } from '../../utils/formatUsDate';
@@ -118,14 +119,17 @@ export class OpsService {
     return (await getMediaAvailability({ date, durationMinutes: query.durationMinutes || 60 })).slots;
   }
 
-  static async getMediaDeliveries(query: { search?: string } = {}) {
+  static async getMediaDeliveries(query: { search?: string; page?: unknown; limit?: unknown } = {}) {
     const filter: any = {};
     if (query.search?.trim()) {
-      const term = query.search.trim();
+      const term = String(query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [{ address: { $regex: term, $options: 'i' } }, { clientName: { $regex: term, $options: 'i' } }];
     }
-    const items = await MediaDelivery.find(filter).sort({ createdAt: -1 }).lean();
-    return items.map((m: any) => ({ ...m, id: m._id.toString() }));
+    const paging = pageParams(query);
+    const find = MediaDelivery.find(filter).sort({ createdAt: -1, _id: -1 });
+    if (paging) find.skip(paging.skip).limit(paging.limit);
+    const [items, total] = await Promise.all([find.lean(), paging ? MediaDelivery.countDocuments(filter) : 0]);
+    return { data: items.map((m: any) => ({ ...m, id: m._id.toString() })), meta: paging ? pageMeta(total, paging) : undefined };
   }
 
   static async createMediaDelivery(payload: any) {

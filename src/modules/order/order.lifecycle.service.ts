@@ -11,6 +11,7 @@ import { withChecklists } from './order.checklist';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { isFieldUser, isOriginalRow, tidyChangeRow } from './order.workflow';
 import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
+import { pageMeta, pageParams } from '../../utils/paginate';
 
 const findOrderOrThrow = async (id: string) => {
   const order = await Order.findOne({
@@ -427,13 +428,16 @@ export class OrderLifecycleService {
     return { importedCount: inserted.length };
   }
 
-  static async getRevenueSummary(query: { search?: string; startDate?: string; endDate?: string; service?: string }) {
+  static async getRevenueSummary(query: { search?: string; startDate?: string; endDate?: string; service?: string; page?: string; limit?: string }) {
     const filter: any = { status: { $nin: ['Cancelled', 'cancelled', 'Canceled'] } };
     if (query.service && query.service !== 'all') {
       filter.type = { $regex: query.service, $options: 'i' };
     }
 
-    const orders = await Order.find(filter).sort({ createdAt: -1 }).lean();
+    // With `page` (the Revenue list): one page of rows, totals over every match. Without it (the reports): every row and the breakdowns.
+    const paging = pageParams(query);
+    const fields = paging ? 'orderNumber totalAmount price refunds createdAt type agent address paymentStatus' : '';
+    const orders = await Order.find(filter).select(fields).sort({ createdAt: -1, _id: -1 }).lean();
     const mapped = orders
       .map((o: any) => {
         const gross = o.totalAmount || parseMoney(o.price);
@@ -466,6 +470,18 @@ export class OrderLifecycleService {
         return matchSearch && matchStart && matchEnd;
       });
 
+    const totalRevenue = mapped.reduce((s, r) => s + r.amount, 0);
+    if (paging) {
+      // Same estimated card fee per row as the Revenue page shows.
+      const net = (amt: number) => Number(Math.max(0, amt - Number((amt * 0.029 + 0.3).toFixed(2))).toFixed(2));
+      return {
+        records: mapped.slice(paging.skip, paging.skip + paging.limit),
+        totalRevenue,
+        totalNet: mapped.reduce((s, r) => s + net(r.amount), 0),
+        meta: pageMeta(mapped.length, paging),
+      };
+    }
+
     const orderById = new Map(orders.map((o: any) => [String(o._id), o]));
     const breakdown = await buildRevenueBreakdown(
       mapped.map((r) => {
@@ -476,7 +492,7 @@ export class OrderLifecycleService {
 
     return {
       records: mapped,
-      totalRevenue: mapped.reduce((s, r) => s + r.amount, 0),
+      totalRevenue,
       ...breakdown,
     };
   }

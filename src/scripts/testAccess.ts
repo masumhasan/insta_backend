@@ -293,7 +293,7 @@ async function main() {
         doc.status = 'Completed';
         await doc.save();
         check(!!doc.completedAt, 'Completed status stamps completedAt');
-        await call({ who: 'Agent', method: 'PATCH', path, body: { dueDate: '2099-01-03' }, expect: 409, note: 'completed order' });
+        await call({ who: 'Agent', method: 'PATCH', path, body: { dueDate: '2099-01-05' }, expect: 409, note: 'completed order' });
         const res = await call({ who: 'Agent', method: 'GET', path: `/orders/${saved1._id}`, expect: 200 });
         const json: any = res ? await res.json() : {};
         check(!!json?.data?.completedAt && json?.data?.daysInField === 0, 'GET /orders/:id returns completedAt and daysInField 0 for a service order');

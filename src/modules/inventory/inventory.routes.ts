@@ -4,6 +4,7 @@ import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middlew
 import {
   getInventory,
   getInventoryItem,
+  getInventoryGroups,
   createInventoryItem,
   updateInventoryItem,
   deleteInventoryItem,
@@ -39,6 +40,7 @@ const fieldTeam = authorizeRoles(...STAFF_ROLES, 'Warehouse manager', 'Installer
 
 router.use(authenticate);
 router.get('/', getInventory);
+router.get('/groups', getInventoryGroups);
 router.get('/returns', fieldTeam, getReturns);
 router.get('/returns/expected', fieldTeam, getExpectedReturns);
 router.post('/returns', fieldTeam, createReturn);

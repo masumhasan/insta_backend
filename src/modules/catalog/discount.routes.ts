@@ -12,7 +12,10 @@ router.get('/options', asyncHandler(async (_req: Request, res: Response) => {
   const [services, targets] = await Promise.all([listServiceOptions(), listDiscountTargets()]);
   return ApiResponse.success(res, 200, 'Discount options', { services, ...targets });
 }));
-router.get('/', asyncHandler(async (_req: Request, res: Response) => ApiResponse.success(res, 200, 'Discounts retrieved', await DiscountService.list())));
+router.get('/', asyncHandler(async (req: Request, res: Response) => {
+  const { data, meta } = await DiscountService.list(req.query);
+  return ApiResponse.success(res, 200, 'Discounts retrieved', data, meta);
+}));
 router.post('/', asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, 201, 'Discount created', await DiscountService.create(req.body))));
 router.patch('/:id', asyncHandler(async (req: Request, res: Response) => ApiResponse.success(res, 200, 'Discount updated', await DiscountService.update(String(req.params.id), req.body))));
 router.delete('/:id', asyncHandler(async (req: Request, res: Response) => {

@@ -61,6 +61,9 @@ async function main() {
   await call('acting write works', 'PUT', '/ops/settings/impersonation_test', acting, { value: { ok: true } }, 200);
   const logged = await ImpersonationLog.findOne({ adminId: admin._id, targetId: company._id, event: 'action', path: /impersonation_test$/ });
   results.push({ ok: !!logged, line: `${logged ? 'PASS' : 'FAIL'}  audit log holds the action under the real admin` });
+  const paged = await call('change log page', 'GET', '/admin/impersonation-log?page=1&limit=2', tok(admin), null, 200);
+  const pagedOk = paged?.data?.length === 2 && paged?.meta?.limit === 2 && paged?.meta?.total >= 2 && paged?.meta?.totalPages === Math.ceil(paged.meta.total / 2);
+  results.push({ ok: pagedOk, line: `${pagedOk ? 'PASS' : 'FAIL'}  change log returns one page with totals` });
   await call('end session', 'POST', '/auth/impersonation/end', acting, null, 200);
   await call('end needs an acting session', 'POST', '/auth/impersonation/end', tok(company), null, 400);
 

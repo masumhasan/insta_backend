@@ -7,10 +7,22 @@ import { asyncHandler } from '../../utils/asyncHandler';
 import { prepareNoteMentions } from './inventory.notes';
 import { extractImageFields } from '../../utils/imageGuard';
 import { AppError } from '../../utils/apiError';
+import { pageParams, slicePage } from '../../utils/paginate';
+import { inventoryGroups, pagedInventory } from './inventory.paging';
 
 export const getInventory = asyncHandler(async (req: Request, res: Response) => {
+  const paging = pageParams(req.query);
+  if (paging) {
+    const { items, meta } = await pagedInventory(req.query, (req as any).user, paging);
+    return ApiResponse.success(res, 200, 'Inventory items retrieved successfully', items, meta);
+  }
   const data = await InventoryService.getInventory(req.query, (req as any).user);
   return ApiResponse.success(res, 200, 'Inventory items retrieved successfully', data);
+});
+
+export const getInventoryGroups = asyncHandler(async (req: Request, res: Response) => {
+  const { groups, meta } = await inventoryGroups(req.query, (req as any).user, pageParams(req.query) || { page: 1, limit: 10 });
+  return ApiResponse.success(res, 200, 'Inventory groups retrieved successfully', groups, meta);
 });
 
 export const getInventoryItem = asyncHandler(async (req: Request, res: Response) => {
@@ -51,8 +63,8 @@ export const importInventoryCsv = asyncHandler(async (req: Request, res: Respons
 });
 
 export const getReturns = asyncHandler(async (req: Request, res: Response) => {
-  const data = await InventoryReturnService.getReturns(req.query as any, (req as any).user);
-  return ApiResponse.success(res, 200, 'Return records retrieved successfully', data);
+  const { meta, ...data } = await InventoryReturnService.getReturns(req.query as any, (req as any).user, pageParams(req.query));
+  return ApiResponse.success(res, 200, 'Return records retrieved successfully', data, meta);
 });
 
 export const getExpectedReturns = asyncHandler(async (req: Request, res: Response) => {
@@ -131,7 +143,10 @@ export const updateInventoryUnit = asyncHandler(async (req: Request, res: Respon
 
 export const listBins = asyncHandler(async (req: Request, res: Response) => {
   const data = await BinService.list(req.query as any);
-  return ApiResponse.success(res, 200, 'BINs retrieved successfully', data);
+  const paging = pageParams(req.query);
+  if (!paging) return ApiResponse.success(res, 200, 'BINs retrieved successfully', data);
+  const { rows, meta } = slicePage(data, paging);
+  return ApiResponse.success(res, 200, 'BINs retrieved successfully', rows, meta);
 });
 
 export const createBin = asyncHandler(async (req: Request, res: Response) => {

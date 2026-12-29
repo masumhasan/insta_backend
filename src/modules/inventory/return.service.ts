@@ -6,6 +6,7 @@ import { NotificationService } from '../notification/notification.service';
 import { Order } from '../order/order.model';
 import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
 import { isFieldUser } from '../order/order.workflow';
+import { slicePage } from '../../utils/paginate';
 import { inventoryDetailsFor, processQueueItem, reverseDecision } from './return.decision';
 
 /** Where a returned item must go: its Home BIN when usable (a New Item has none yet), else the warehouse's repair or damaged area. */
@@ -31,17 +32,44 @@ async function pullListImages(records: any[]) {
 
 const CONDITIONS = ['reusable', 'repair', 'damaged', 'scrap', 'new_item'];
 
+const RESOLVED = ['Processed', 'Restored & Added to Inventory', 'Permanently Decommissioned'];
+/** What the search box of each screen matches: the Item & Review Queue, the Return Log and the technician's list. */
+const SEARCH_FIELDS: Record<string, string[]> = {
+  queue: ['itemName', 'recoveredFrom', 'recoveredBy', '_id', 'office', 'owner', 'barcode', 'serialNo', 'warehouse'],
+  log: ['itemName', '_id', 'orderId', 'agent', 'office', 'barcode', 'warehouse'],
+  technician: ['itemName', 'orderId'],
+};
+const queueOf = (r: any) => r.queueType || (r.condition === 'repair' ? 'repair' : r.condition === 'scrap' || r.condition === 'damaged' ? 'damaged' : 'new_item');
+
+/** The tab / search filters of a paged return list (the totals always cover every record the caller can see). */
+function matchesReturn(r: any, query: any) {
+  const open = !RESOLVED.includes(r.status);
+  if (query.resolved === 'false' && !open) return false;
+  if (query.queue === 'processed' && open) return false;
+  if (query.queue && query.queue !== 'processed' && (!open || queueOf(r) !== query.queue)) return false;
+  if (query.condition && query.condition !== 'all' && !String(query.condition).split(',').includes(r.condition)) return false;
+  if (query.status && query.status !== 'all' && r.status !== query.status) return false;
+  // One warehouse's share of the queue (by the return's office; "Warehouse-1" is the old name of the default one).
+  if (query.wh && !(r.office.toLowerCase().includes(String(query.wh).toLowerCase()) || (query.whDefault === 'true' && /^warehouse-?\s*1/i.test(r.office)))) return false;
+  const term = String(query.search || '').trim().toLowerCase();
+  return !term || (SEARCH_FIELDS[String(query.view)] || SEARCH_FIELDS.log).some((f) => String(r[f] || '').toLowerCase().includes(term));
+}
+
 /**
  * Manages field return inspections, review queues, and restock/decommission transitions.
  */
 export class InventoryReturnService {
-  static async getReturns(query: { condition?: string; status?: string; search?: string } = {}, user?: any) {
+  static async getReturns(
+    query: { condition?: string; status?: string; search?: string } = {},
+    user?: any,
+    paging?: { page: number; limit: number } | null
+  ) {
     const filter: any = {};
     // Installers and photographers only see the returns they logged themselves; the warehouse and staff see all.
     if (isFieldUser(user)) filter.recoveredBy = user.name;
-    if (query.condition && query.condition !== 'all') filter.condition = query.condition;
-    if (query.status && query.status !== 'all') filter.status = query.status;
-    if (query.search?.trim()) {
+    if (!paging && query.condition && query.condition !== 'all') filter.condition = query.condition;
+    if (!paging && query.status && query.status !== 'all') filter.status = query.status;
+    if (!paging && query.search?.trim()) {
       const term = query.search.trim();
       filter.$or = [
         { itemName: { $regex: term, $options: 'i' } },
@@ -52,13 +80,12 @@ export class InventoryReturnService {
     }
 
     const records = await ReturnRecord.find(filter).sort({ createdAt: -1 }).lean();
-    const [detailsOf, pullImages] = await Promise.all([inventoryDetailsFor(records), pullListImages(records)]);
+    const detailsOf = await inventoryDetailsFor(records);
     const mapped = records.map((r: any) => ({
       id: r._id.toString(),
       _id: r._id.toString(),
       ...detailsOf(r), // category, owner, barcode, serialNo, warehouse and the linked inventoryId
-      // The inventory item's photo, else the photo saved with the return, else the one on the order's pull list (a New Item has no inventory row).
-      imageUrl: detailsOf(r).imageUrl || r.imageUrl || pullImages.get(`${r.orderId}|${String(r.itemName || '').trim().toLowerCase()}`) || '',
+      imageUrl: detailsOf(r).imageUrl || r.imageUrl || '',
       itemName: r.itemName,
       name: r.itemName,
       orderId: r.orderId || '',
@@ -88,9 +115,19 @@ export class InventoryReturnService {
       scrap: mapped.filter((r) => r.condition === 'scrap').length,
       newItems: mapped.filter((r) => r.condition === 'new_item').length,
       pendingReview: mapped.filter((r) => r.status === 'Pending Review').length,
+      unresolved: mapped.filter((r) => !RESOLVED.includes(r.status)).length,
+      queue: Object.fromEntries(
+        ['new_item', 'repair', 'damaged', 'processed'].map((queue) => [queue, mapped.filter((r) => matchesReturn(r, { queue })).length])
+      ),
     };
 
-    return { records: mapped, stats };
+    const page = paging ? slicePage(mapped.filter((r) => matchesReturn(r, query)), paging) : null;
+    const shown = page ? page.rows : mapped;
+    // The inventory item's photo, else the photo saved with the return, else the one on the order's pull list (a New Item has no inventory row).
+    const pullImages = await pullListImages(shown);
+    for (const r of shown) r.imageUrl ||= pullImages.get(`${r.orderId}|${String(r.itemName || '').trim().toLowerCase()}`) || '';
+
+    return { records: shown, stats, meta: page?.meta };
   }
 
   /**

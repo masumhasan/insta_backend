@@ -71,9 +71,9 @@ export const deletePackage = asyncHandler(async (req: Request, res: Response) =>
 });
 
 // Coupons
-export const getCoupons = asyncHandler(async (_req: Request, res: Response) => {
-  const data = await CatalogService.getCoupons();
-  return ApiResponse.success(res, 200, 'Coupons retrieved successfully', data);
+export const getCoupons = asyncHandler(async (req: Request, res: Response) => {
+  const { data, meta } = await CatalogService.getCoupons(req.query);
+  return ApiResponse.success(res, 200, 'Coupons retrieved successfully', data, meta);
 });
 
 export const createCoupon = asyncHandler(async (req: Request, res: Response) => {

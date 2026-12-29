@@ -57,8 +57,8 @@ export const getAvailableSlots = asyncHandler(async (req: Request, res: Response
 });
 
 export const getMediaDeliveries = asyncHandler(async (req: Request, res: Response) => {
-  const data = await OpsService.getMediaDeliveries(req.query as any);
-  return ApiResponse.success(res, 200, 'Media deliveries retrieved', data);
+  const { data, meta } = await OpsService.getMediaDeliveries(req.query as any);
+  return ApiResponse.success(res, 200, 'Media deliveries retrieved', data, meta);
 });
 
 export const createMediaDelivery = asyncHandler(async (req: Request, res: Response) => {

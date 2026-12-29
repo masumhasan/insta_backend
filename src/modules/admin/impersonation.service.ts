@@ -71,9 +71,15 @@ export class ImpersonationService {
     await ImpersonationLog.create({ ...entry, adminName: admin?.name || '', targetName: target?.name || '' });
   }
 
-  static async list(query: { targetId?: string }, limit = 100) {
+  static async list(query: { targetId?: string; page?: unknown; limit?: unknown }) {
     const filter: Record<string, any> = {};
     if (query.targetId) filter.targetId = query.targetId;
-    return ImpersonationLog.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
+    const page = Math.max(1, Math.floor(Number(query.page)) || 1);
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(query.limit)) || 10));
+    const [rows, total] = await Promise.all([
+      ImpersonationLog.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      ImpersonationLog.countDocuments(filter),
+    ]);
+    return { rows, meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 } };
   }
 }

@@ -4,6 +4,7 @@ import { postExtraCharge } from './order.extraCharge';
 import { AppError } from '../../utils/apiError';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
+import { pageParams, slicePage } from '../../utils/paginate';
 
 const money = (n: number) => Number(n.toFixed(2));
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
@@ -17,17 +18,23 @@ export function missingLines(pullList: any[] | undefined): { label: string; fee:
 }
 
 /** The queue: removal orders with something marked missing, newest first. `decision` is set once the Sign Company charged or waived the fee. */
-export const listReplacementFees = asyncHandler(async (_req: Request, res: Response) => {
+export const listReplacementFees = asyncHandler(async (req: Request, res: Response) => {
+  const paging = pageParams(req.query);
   const orders: any[] = await Order.find({ type: 'Removal', pullList: { $elemMatch: { $or: [{ condition: 'missing' }, { 'hardware.missing': true }] } } })
     .select('orderNumber address agent status paymentStatus pullList replacementFee updatedAt')
     .sort({ updatedAt: -1 })
-    .limit(300)
+    .limit(paging ? 0 : 300) // paged: the Pending / Decided counts cover every removal
     .lean();
   const rows = orders.map((o) => {
     const items = missingLines(o.pullList);
     return { id: String(o._id), orderNumber: o.orderNumber, address: o.address, agent: o.agent, status: o.status, paymentStatus: o.paymentStatus, items, fee: money(items.reduce((s, i) => s + i.fee, 0)), decision: o.replacementFee || null };
   });
-  return ApiResponse.success(res, 200, 'Replacement fees retrieved', rows.filter((r) => r.items.length));
+  const queue = rows.filter((r) => r.items.length);
+  if (!paging) return ApiResponse.success(res, 200, 'Replacement fees retrieved', queue);
+  const decided = req.query.tab === 'decided';
+  const { rows: data, meta } = slicePage(queue.filter((r) => !!r.decision === decided), paging);
+  const decidedCount = queue.filter((r) => r.decision).length;
+  return ApiResponse.success(res, 200, 'Replacement fees retrieved', data, { ...meta, pending: queue.length - decidedCount, decided: decidedCount });
 });
 
 /**

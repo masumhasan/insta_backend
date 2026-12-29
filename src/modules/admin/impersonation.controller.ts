@@ -23,8 +23,9 @@ export const endImpersonation = asyncHandler(async (req: Request, res: Response)
 });
 
 export const listImpersonationLog = asyncHandler(async (req: Request, res: Response) => {
-  const data = await ImpersonationService.list({ targetId: req.query.targetId as string | undefined });
-  return ApiResponse.success(res, 200, 'Audit log retrieved', data);
+  const { targetId, page, limit } = req.query;
+  const { rows, meta } = await ImpersonationService.list({ targetId: targetId as string | undefined, page, limit });
+  return ApiResponse.success(res, 200, 'Audit log retrieved', rows, meta);
 });
 
 /**

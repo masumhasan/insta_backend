@@ -32,7 +32,7 @@ const META_FIELDS = [
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
 /** The code printed on the item label: the custom barcode, else the short item code, else a legacy barcode. */
-const resolveBarcode = (item: any, fallbackIndex = 0) =>
+export const resolveBarcode = (item: any, fallbackIndex = 0) =>
   String(item.customBarcode || item.itemId || item.barcode || `BAR-${String(item._id || fallbackIndex).slice(-6).toUpperCase()}`);
 
 /** Older codes that still scan: stored legacy codes plus a pre-migration barcode that is no longer printed. */
@@ -56,7 +56,7 @@ const cleanOwnBarcodes = async (raw: unknown[]): Promise<string[]> => {
 const OFFICE_ROLES = ['Team Lead', 'Office Manager'];
 const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const backfillItemIds = async () => {
+export const backfillItemIds = async () => {
   const missing = await Inventory.find({
     $or: [{ itemId: { $exists: false } }, { itemId: "" }, { ownerType: { $exists: false } }, { ownerLinkChecked: { $ne: true } }],
   })
@@ -121,18 +121,22 @@ export const ownerScopeFilter = (user: any, ownedOnly: boolean) => {
   return ownedOnly ? own : { $or: [own, rental] };
 };
 
-const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>, ownerOf?: Awaited<ReturnType<typeof ownerNameLookup>>, held?: Map<string, number>) => {
+/** Reserved / orderable units and the stock labels that follow from them. */
+export const stockFieldsOf = (item: any, held: Map<string, number>) => {
+  const reserved = held.get(String(item._id)) || 0;
+  // Stock labels follow what can still be ordered (on hand minus open orders), so a card never says "1 in stock" while the order form says "out of stock".
+  const free = Math.max(0, (item.available ?? 0) - reserved);
+  const serial = isSerialised(item);
+  return { reserved, free, status: displayStatusOf(item.status, free, serial), stockLevel: stockLevelOf(free, serial) };
+};
+
+export const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, string>, ownerOf?: Awaited<ReturnType<typeof ownerNameLookup>>, held?: Map<string, number>) => {
   const owners = ownerOf ?? (await ownerNameLookup([item]));
   const ownerName = owners(item);
   const layouts = shapes ?? (item.visualizerLayout ? await postTypeLayouts() : undefined);
   const barcode = resolveBarcode(item, idx);
   const qrCode = await generateQrDataUrl(barcode);
-  const reserved = (held ?? (await reservedByItem())).get(String(item._id)) || 0;
-  // Stock labels follow what can still be ordered (on hand minus open orders), so a card never says "1 in stock" while the order form says "out of stock".
-  const onHand = item.available ?? 0;
-  const free = Math.max(0, onHand - reserved);
-  const serial = isSerialised(item);
-  const status = displayStatusOf(item.status, free, serial);
+  const { reserved, free, status, stockLevel } = stockFieldsOf(item, held ?? (await reservedByItem()));
 
   const base: any = {
     id: idx + 1,
@@ -175,7 +179,7 @@ const formatInventoryItem = async (item: any, idx = 0, shapes?: Map<string, stri
     homeBinCode: item.homeBinCode || '',
     binHistory: Array.isArray(item.binHistory) ? item.binHistory : [],
     status,
-    stockLevel: stockLevelOf(free, serial),
+    stockLevel,
     displayStatus: status,
     imageUrl: item.imageUrl || item.image || '',
     publicId: item.publicId || '',
@@ -203,9 +207,8 @@ const findInventoryByIdOrCode = async (id: string) => Inventory.findOne(idOrCode
 
 const findInventoryDoc = async (id: string) => Inventory.findOne(idOrCodeFilter(id));
 
-export class InventoryService {
-  static async getInventory(query: any = {}, user?: any) {
-    await backfillItemIds();
+/** The list filter, including the caller's visibility. */
+export const inventoryFilter = (query: any, user?: any) => {
     const and: any[] = [];
     if (query.owner) and.push({ owner: { $regex: query.owner, $options: 'i' } });
     if (query.ownerType) and.push({ ownerType: String(query.ownerType) });
@@ -242,7 +245,13 @@ export class InventoryService {
     // Customers (agents, assistants, offices) are never offered an inactive item.
     if (scope) and.push(scope, { active: { $ne: false } });
 
-    const filter = and.length ? { $and: and } : {};
+    return and.length ? { $and: and } : {};
+};
+
+export class InventoryService {
+  static async getInventory(query: any = {}, user?: any) {
+    await backfillItemIds();
+    const filter = inventoryFilter(query, user);
     const items = await Inventory.find(filter).sort({ createdAt: -1 }).lean();
     const shapes = await postTypeLayouts();
     const ownerOf = await ownerNameLookup(items);

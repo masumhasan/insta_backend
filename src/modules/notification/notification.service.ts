@@ -1,6 +1,7 @@
 import { Notification } from './notification.model';
 import { notifyMentions } from './mentions';
 import { AppError } from '../../utils/apiError';
+import { pageMeta, pageParams } from '../../utils/paginate';
 
 function buildRecipientFilter(query: { userId?: string; email?: string; role?: string }) {
   const orClauses: any[] = [];
@@ -16,24 +17,72 @@ function buildRecipientFilter(query: { userId?: string; email?: string; role?: s
   return orClauses.length > 0 ? { $or: [...orClauses, { recipientRole: 'all' }] } : {};
 }
 
+// The portals' type chips. Counted and filtered here so they cover every page, not just the one on screen.
+const titleHas = (regex: string) => ({ $regexMatch: { input: '$title', regex, options: 'i' } });
+const CATEGORY = {
+  $switch: {
+    branches: [
+      { case: titleHas('payment|charged|refund'), then: 'Payments' },
+      { case: titleHas('invoice'), then: 'Invoices' },
+      { case: titleHas('return|inventory|stock|item'), then: 'Inventory' },
+      { case: { $eq: ['$type', 'mention'] }, then: 'Mentions' },
+      { case: { $in: ['$type', ['approval', 'team_lead']] }, then: 'Approvals' },
+      { case: { $in: ['$type', ['order', 'due_date']] }, then: 'Orders' },
+    ],
+    default: 'Other',
+  },
+};
+
+const toDto = (n: any) => ({
+  id: n._id.toString(),
+  _id: n._id.toString(),
+  title: n.title,
+  message: n.message,
+  type: n.type,
+  referenceId: n.referenceId || '',
+  link: n.link || '',
+  read: Boolean(n.read),
+  createdBy: n.createdBy || 'System',
+  createdAt: n.createdAt ? new Date(n.createdAt).toISOString() : new Date().toISOString(),
+});
+
 export class NotificationService {
   static async getNotifications(query: { userId?: string; email?: string; role?: string; limit?: any }) {
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 50));
     const filter = buildRecipientFilter(query);
     const items = await Notification.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
 
-    return items.map((n: any) => ({
-      id: n._id.toString(),
-      _id: n._id.toString(),
-      title: n.title,
-      message: n.message,
-      type: n.type,
-      referenceId: n.referenceId || '',
-      link: n.link || '',
-      read: Boolean(n.read),
-      createdBy: n.createdBy || 'System',
-      createdAt: n.createdAt ? new Date(n.createdAt).toISOString() : new Date().toISOString(),
-    }));
+    return items.map(toDto);
+  }
+
+  /** One page, plus the counts the list and the header bell need over the recipient's whole set. */
+  static async getNotificationPage(
+    query: { userId?: string; email?: string; role?: string },
+    paging: NonNullable<ReturnType<typeof pageParams>>,
+    { unread, category }: { unread: boolean; category: string }
+  ) {
+    const all = buildRecipientFilter(query);
+    const unreadOnly = { $and: [all, { read: { $ne: true } }] };
+    const scope: any = unread ? unreadOnly : all;
+    const [groups, allCount, unreadCount] = await Promise.all([
+      Notification.aggregate([{ $match: scope }, { $group: { _id: CATEGORY, n: { $sum: 1 } } }]),
+      Notification.countDocuments(all),
+      Notification.countDocuments(unreadOnly),
+    ]);
+    // A chip with nothing left in it falls back to all types, matching what the portals highlight.
+    const picked = groups.find((g) => g._id === category);
+    const filter = picked ? { $and: [scope, { $expr: { $eq: [CATEGORY, picked._id] } }] } : scope;
+    const items = await Notification.find(filter).sort({ createdAt: -1, _id: -1 }).skip(paging.skip).limit(paging.limit).lean();
+
+    return {
+      items: items.map(toDto),
+      meta: {
+        ...pageMeta(picked ? picked.n : unread ? unreadCount : allCount, paging),
+        allCount,
+        unreadCount,
+        categories: Object.fromEntries(groups.map((g) => [g._id, g.n])),
+      },
+    };
   }
 
   static async createNotification(payload: {
