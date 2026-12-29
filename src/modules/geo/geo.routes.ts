@@ -4,6 +4,7 @@ import { authenticate } from '../../middlewares/auth.middleware';
 import { ApiResponse } from '../../utils/apiResponse';
 import { AppError } from '../../utils/apiError';
 import { asyncHandler } from '../../utils/asyncHandler';
+import { geocodeAddress } from './geocode.service';
 import { googleAreaFit, googleEnabled, googleSuggest, Suggestion } from './google.service';
 
 const router = Router();
@@ -44,6 +45,15 @@ router.get(
     const area = await googleAreaFit(q).catch(() => { throw new AppError('Google could not look that up. Try again.', 502); });
     if (!area) throw new AppError('No match found for that city or ZIP code.', 404);
     return ApiResponse.success(res, 200, 'Service area', area);
+  })
+);
+
+/** One typed address -> map point, so a form's map can move to it. null when it cannot be found. */
+router.get(
+  '/geocode',
+  asyncHandler(async (req: Request, res: Response) => {
+    const hit = await geocodeAddress(String(req.query.address || '').slice(0, 200)).catch(() => null);
+    return ApiResponse.success(res, 200, 'Location', hit && { lat: hit.lat, lng: hit.lng });
   })
 );
 
