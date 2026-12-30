@@ -42,10 +42,11 @@ export class BinService {
     const warehouse = String(payload.warehouse || '').trim();
     if (!warehouse || !(await Warehouse.exists({ name: warehouse }))) throw new AppError('Choose a warehouse that exists.', 400);
     const rack = clean(payload.rack);
-    const shelf = clean(payload.shelf);
+    let shelf = clean(payload.shelf);
     let bin = clean(payload.bin);
     if (!rack || !shelf || !bin) throw new AppError('Rack, shelf and bin are all required.', 400);
     if (!/^[A-Z0-9]+$/.test(rack + shelf + bin)) throw new AppError('Use only letters and numbers for rack, shelf and bin.', 400);
+    if (/^\d$/.test(shelf)) shelf = `0${shelf}`;
     if (/^\d$/.test(bin)) bin = `0${bin}`;
     const code = `${rack}-${shelf}-${bin}`;
     if (await Bin.exists({ warehouse, code })) throw new AppError(`BIN ${code} already exists in ${warehouse}.`, 409);
@@ -77,7 +78,7 @@ export class BinService {
     const b = OID.test(id) ? await Bin.findById(id).lean() : null;
     if (!b) throw new AppError('BIN not found.', 404);
     const kind = b.kind === 'storage' ? 'BIN' : `${b.kind.toUpperCase()} AREA`;
-    return { filename: `bin-${b.code}.pdf`, buffer: buildInventoryLabelPdf({ name: b.code, type: `${kind} - ${b.warehouse}`, barcode: b.barcode }) };
+    return { filename: `bin-${b.code}.pdf`, buffer: buildInventoryLabelPdf({ name: b.code, type: `${kind} - ${b.warehouse}`, barcode: b.code }) };
   }
 
   /**

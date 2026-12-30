@@ -9,6 +9,7 @@ import { AppError } from '../../utils/apiError';
 import { getStripe, isStripeConfigured, isStripeError } from './stripe.client';
 import { assertOwnedCard, getCustomerId, listCards } from './card.service';
 import { billingAccountId, officeCardPayer } from './prepaid.service';
+import { notifyCustomers } from '../order/order.designApproval';
 
 /** A charge that has been running longer than this is treated as abandoned (crashed request) and may be retried. */
 const LOCK_STALE_MS = 2 * 60 * 1000;
@@ -228,10 +229,11 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
     await NotificationService.safeNotify({
       recipientRole: 'Sign company',
       title: `Payment Processed (${fresh.orderNumber})`,
-      message: `$${(amount / 100).toFixed(2)} charged to ${via ? `${via.name || 'office'} ` : ''}${card.brand} •••• ${card.last4} by ${by}. Status: ${fresh.status}.`,
+      message: [`Amount: $${(amount / 100).toFixed(2)}`, `Card: ${via ? `${via.name || 'office'} ` : ''}${card.brand} •••• ${card.last4}`, `Charged by: ${by}`, `Order: ${fresh.type} at ${fresh.address}`, `Order status: ${fresh.status}`].join('\n'),
       type: 'order',
       referenceId: fresh.orderNumber,
     });
+    await notifyCustomers(fresh, `Payment Received (${fresh.orderNumber})`, [`Amount: $${(amount / 100).toFixed(2)}`, `Card: ${card.brand} •••• ${card.last4}`, `Order: ${fresh.type} at ${fresh.address}`].join('\n'), by, 'order');
     return { id: fresh.orderNumber, _id: String(fresh._id), paymentStatus: fresh.paymentStatus, status: fresh.status, amount: amount / 100, card };
   } catch {
     // The card WAS charged. A retry reuses the same idempotency key, so Stripe returns this charge and the order is marked paid.

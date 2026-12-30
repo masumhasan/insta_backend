@@ -98,7 +98,8 @@ export class NotificationService {
     const doc = await Notification.create({
       recipientUserId: payload.recipientUserId || '',
       recipientEmail: (payload.recipientEmail || '').toLowerCase(),
-      recipientRole: payload.recipientRole || 'all',
+      // A named person means only that person: a role here would show it to everyone holding that role.
+      recipientRole: payload.recipientUserId || payload.recipientEmail ? '' : payload.recipientRole || 'all',
       title: payload.title,
       message: payload.message,
       type: payload.type || 'system',

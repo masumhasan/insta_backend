@@ -28,3 +28,9 @@ export const ownerNameLookup = async (items: any[]) => {
   // The owner's profile photo ('' when they have none, so portals show initials).
   return Object.assign(nameOf, { imageOf: (item: any): string => images.get(String(item.ownerId || item.assignedAgentId || '')) || '' });
 };
+
+/** The sign company's name from Settings > Company Profile, printed as "Property of ..." on item labels. */
+export const companyName = async (): Promise<string> => {
+  const setting: any = await AppSetting.findOne({ key: 'company_info' }).lean();
+  return String(setting?.value?.name || '').trim();
+};

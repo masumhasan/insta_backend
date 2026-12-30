@@ -22,6 +22,7 @@ export async function buildInventoryQrSvg(item: {
   serialNo?: string;
   location?: string;
   owner?: string;
+  company?: string;
 }): Promise<string> {
   const qrSvg = await QRCode.toString(item.barcode, { type: 'svg', margin: 1, width: 170 });
   const innerQr = qrSvg.replace(/^<\?xml[^>]*>\s*/i, '');
@@ -36,7 +37,7 @@ export async function buildInventoryQrSvg(item: {
   <rect width="600" height="300" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
   <rect x="0" y="0" width="600" height="44" rx="16" fill="#0f172a"/>
   <rect x="0" y="28" width="600" height="16" fill="#0f172a"/>
-  <text x="20" y="28" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">INSTAPOST ASSET TAG</text>
+  <text x="20" y="28" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff">${escapeXml(item.company ? `PROPERTY OF ${item.company.toUpperCase()}`.slice(0, 44) : 'ASSET TAG')}</text>
   <text x="580" y="28" text-anchor="end" font-family="monospace" font-size="12" font-weight="700" fill="#93c5fd">${escapeXml(item.barcode)}</text>
   <g transform="translate(20, 62)">${innerQr}</g>
   <g transform="translate(215, 76)">
@@ -57,6 +58,7 @@ export function buildInventoryLabelPdf(item: {
   location?: string;
   owner?: string;
   qty?: number;
+  company?: string;
 }): Buffer {
   // Page is one 2" x 1" Rollo label (144 x 72 pt): QR on the left, name, Code-128 bars and code on the right.
   const qr = QRCode.create(item.barcode, { errorCorrectionLevel: 'M' });
@@ -90,6 +92,8 @@ export function buildInventoryLabelPdf(item: {
     ops.push(`${(textX + b.x * scaleX).toFixed(2)} 20 ${(b.width * scaleX).toFixed(2)} 28 re f`);
   }
   ops.push(`BT /F2 6 Tf 1 0 0 1 ${textX} 11 Tm (${escapePdf(item.barcode)}) Tj ET`);
+
+  if (item.company) ops.push(`BT /F1 4.5 Tf 1 0 0 1 ${textX} 4 Tm (${escapePdf(`Property of ${item.company}`.slice(0, 32))}) Tj ET`);
 
   const stream = ops.join('\n');
   const objects = [

@@ -17,6 +17,11 @@ export const getRoutePlan = asyncHandler(async (req: Request, res: Response) => 
   return ApiResponse.success(res, 200, 'Route plan generated successfully', data);
 });
 
+export const saveRoutePlan = asyncHandler(async (req: Request, res: Response) => {
+  const data = await OrderService.saveRoute(req.body, (req as any).user);
+  return ApiResponse.success(res, 200, data.orderNumbers.length ? 'Route saved' : 'Route cleared', data);
+});
+
 export const getRevenue = asyncHandler(async (req: Request, res: Response) => {
   const data = await OrderLifecycleService.getRevenueSummary(req.query as any);
   return ApiResponse.success(res, 200, 'Revenue retrieved successfully', data);

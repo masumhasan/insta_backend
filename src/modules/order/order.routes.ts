@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   getOrders,
   getRoutePlan,
+  saveRoutePlan,
   getRevenue,
   getOrderById,
   createOrder,
@@ -41,6 +42,8 @@ router.use(authenticate);
 router.get('/', getOrders);
 // Staff plan every installer's day; installers/photographers get only their own stops (scoped in the service). Everyone else has no routing.
 router.get('/route-plan', authorizeRoles(...STAFF_ROLES, 'Installer', 'Photographer'), getRoutePlan);
+// The Sign Company sets each technician's route; technicians only view it.
+router.put('/route-plan', authorizeRoles(...STAFF_ROLES), saveRoutePlan);
 // The installer portal's Pull List, one page at a time (order.pulls.ts).
 router.get('/pulls', authorizeRoles(...STAFF_ROLES, 'Installer', 'Photographer'), getPulls);
 router.get('/pricing', getPricing);

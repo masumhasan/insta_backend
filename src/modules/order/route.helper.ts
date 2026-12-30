@@ -22,6 +22,15 @@ export interface RouteWaypoint {
   geoPrecision?: string;
   legDistanceKm: number;
   details: string;
+  /** visiting number: "3" for a stop, "3.2" for a drop around it, empty when not on a route */
+  label?: string;
+  /** set on a drop (directional sign location): the id of the stop it belongs to */
+  parentId?: string;
+  /** the technician's colour */
+  color?: string;
+  enRoute?: boolean;
+  /** added after the route was saved */
+  isNew?: boolean;
 }
 
 const CITY_ANCHORS: { match: RegExp; lat: number; lng: number }[] = [
@@ -67,6 +76,28 @@ export function resolveCoordinates(
 
 /** Distances are stored in km; the text shown to users is in miles. */
 const miText = (km: number) => `${(km * 0.621371).toFixed(1)} mi`;
+const stopText = (w: RouteWaypoint, km: number) => `${w.parentId ? `Drop ${w.label}` : `Stop ${w.label} (${w.orderNumber})`} • ${miText(km)}`;
+
+/** Nearest next point first. `rushFirst` visits every Rush order before the others. */
+function nearestFirst<T extends { lat: number; lng: number; isRush?: boolean }>(from: { lat: number; lng: number }, points: T[], rushFirst = false): T[] {
+  const remaining = [...points];
+  const ordered: T[] = [];
+  let current = from;
+  while (remaining.length) {
+    let bestIdx = 0;
+    let bestScore = Infinity;
+    remaining.forEach((p, i) => {
+      const score = haversineKm(current, p) + (rushFirst && !p.isRush ? 100000 : 0);
+      if (score < bestScore) [bestScore, bestIdx] = [score, i];
+    });
+    current = remaining.splice(bestIdx, 1)[0];
+    ordered.push(current as T);
+  }
+  return ordered;
+}
+
+// A main stop takes about 12 minutes on site, a directional sign drop about 3.
+const onSiteMinutes = (stops: number, drops: number) => stops * 12 + drops * 3;
 
 export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const R = 6371;
@@ -103,7 +134,7 @@ export function optimizeRouteWaypoints(params: {
   const startCoord = resolveCoordinates(primaryWh.location || primaryWh.name, `wh-${primaryWh._id}`, primaryWh);
   const endCoord = startCoord;
 
-  const stopCandidates = orders.flatMap((o: any) => {
+  const stopCandidates = orders.map((o: any) => {
     const addr = o.address || 'Dallas Dispatch Zone, TX';
     const coord = resolveCoordinates(addr, o.orderNumber || o._id?.toString() || addr, o.specifications);
     const base = {
@@ -125,45 +156,30 @@ export function optimizeRouteWaypoints(params: {
       geoPrecision: coord.geoPrecision || (coord.approximate ? 'estimated' : ''),
       isRush: String(o.dueDate || '').toLowerCase() === 'rush',
     };
-    // Directional orders carry one pin per sign location: each pin is its own stop, the order's status still applies to all.
-    const pins = (Array.isArray(o.specifications?.directionalPins) ? o.specifications.directionalPins : [])
+    // Directional orders carry one pin per sign location: those are drops around the address, driven as a small route of their own.
+    const drops = (Array.isArray(o.specifications?.directionalPins) ? o.specifications.directionalPins : [])
       .filter((p: any) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng))
-      .slice(0, 20);
-    if (!pins.length) return [base];
-    return pins.map((p: any, i: number) => ({
-      ...base,
-      id: `${base.id}-P${i + 1}`,
-      name: `${String(p.label || `Pin ${i + 1}`).slice(0, 120)} (${addr})`,
-      lat: p.lat,
-      lng: p.lng,
-      approximate: false,
-      geoPrecision: 'pin',
-    }));
+      .slice(0, 20)
+      .map((p: any, i: number) => ({
+        ...base,
+        id: `${base.id}-P${i + 1}`,
+        parentId: base.id,
+        name: `${String(p.label || `Pin ${i + 1}`).slice(0, 120)} (${addr})`,
+        lat: p.lat,
+        lng: p.lng,
+        approximate: false,
+        geoPrecision: 'pin',
+      }));
+    return { ...base, drops };
   });
 
-  const orderedStops: typeof stopCandidates = [];
-  if (mode === 'manual') {
-    orderedStops.push(...stopCandidates);
-  } else {
-    const remaining = [...stopCandidates];
-    let current = startCoord;
-    while (remaining.length > 0) {
-      let bestIdx = 0;
-      let bestScore = Infinity;
-      for (let i = 0; i < remaining.length; i++) {
-        const dist = haversineKm(current, remaining[i]);
-        const priorityPenalty = mode === 'fastest' && !remaining[i].isRush ? 1000 : 0;
-        const score = dist + priorityPenalty;
-        if (score < bestScore) {
-          bestScore = score;
-          bestIdx = i;
-        }
-      }
-      const next = remaining.splice(bestIdx, 1)[0];
-      orderedStops.push(next);
-      current = next;
-    }
-  }
+  // 'manual' keeps the order given (a saved route).
+  const orderedStops = mode === 'manual' ? stopCandidates : nearestFirst(startCoord, stopCandidates, mode === 'fastest');
+  const visits = orderedStops.flatMap(({ drops, isRush: _rush, ...stop }, i) => [
+    { ...stop, label: String(i + 1), parentId: undefined as string | undefined },
+    ...nearestFirst(stop, drops).map(({ isRush: _r, ...drop }: any, j: number) => ({ ...drop, label: `${i + 1}.${j + 1}` })),
+  ]);
+  const dropCount = visits.length - orderedStops.length;
 
   const waypoints: RouteWaypoint[] = [
     {
@@ -183,29 +199,10 @@ export function optimizeRouteWaypoints(params: {
   let prevCoord = startCoord;
   let totalDistanceKm = 0;
 
-  orderedStops.forEach((stop, idx) => {
+  visits.forEach((stop: any) => {
     const leg = haversineKm(prevCoord, stop);
     totalDistanceKm += leg;
-    waypoints.push({
-      id: stop.id,
-      _id: stop._id,
-      orderNumber: stop.orderNumber,
-      name: stop.name,
-      address: stop.address,
-      type: 'stop',
-      orderType: stop.orderType,
-      status: stop.status,
-      isDone: stop.isDone,
-      dueDate: stop.dueDate,
-      installerName: stop.installerName,
-      installerEmail: stop.installerEmail,
-      lat: stop.lat,
-      lng: stop.lng,
-      approximate: stop.approximate,
-      geoPrecision: stop.geoPrecision,
-      legDistanceKm: leg,
-      details: `Stop ${idx + 1} (${stop.orderNumber}) • ${miText(leg)}`,
-    });
+    waypoints.push({ ...stop, legDistanceKm: leg, details: stopText(stop, leg) });
     prevCoord = stop;
   });
 
@@ -227,13 +224,14 @@ export function optimizeRouteWaypoints(params: {
   }
 
   const roundedDist = Number(totalDistanceKm.toFixed(1));
-  const estMinutes = Math.round((roundedDist / 45) * 60 + orderedStops.length * 12);
+  const estMinutes = Math.round((roundedDist / 45) * 60 + onSiteMinutes(orderedStops.length, dropCount));
 
   return {
     waypoints,
     routePath: waypoints.map((w) => [w.lat, w.lng] as [number, number]),
     summary: {
       stopCount: orderedStops.length,
+      dropCount,
       totalDistanceKm: roundedDist,
       estimatedMinutes: estMinutes,
       estimatedTimeLabel: formatDuration(estMinutes),
@@ -265,30 +263,19 @@ export async function attachRoadGeometry(plan: ReturnType<typeof optimizeRouteWa
 
   if (!road) return plan;
 
-  let stopNum = 0;
   const updatedWaypoints = waypoints.map((w, idx) => {
     const legKm = idx === 0 ? 0 : road!.legsKm[idx - 1] ?? w.legDistanceKm;
-    if (w.type === 'stop') {
-      stopNum += 1;
-      return {
-        ...w,
-        legDistanceKm: legKm,
-        details: `Stop ${stopNum} (${w.orderNumber}) • ${miText(legKm)}`,
-      };
-    }
-    return {
-      ...w,
-      legDistanceKm: legKm,
-      details: idx === 0 ? 'Departure Point' : `Return Point • ${miText(legKm)}`,
-    };
+    const details = w.type === 'stop' ? stopText(w, legKm) : idx === 0 ? 'Departure Point' : `Return Point • ${miText(legKm)}`;
+    return { ...w, legDistanceKm: legKm, details };
   });
 
-  const estMinutes = road.driveMinutes + plan.summary.stopCount * 12;
+  const estMinutes = road.driveMinutes + onSiteMinutes(plan.summary.stopCount, plan.summary.dropCount);
   return {
     waypoints: updatedWaypoints,
     routePath: road.routePath,
     summary: {
       stopCount: plan.summary.stopCount,
+      dropCount: plan.summary.dropCount,
       totalDistanceKm: road.totalDistanceKm,
       estimatedMinutes: estMinutes,
       estimatedTimeLabel: formatDuration(estMinutes),

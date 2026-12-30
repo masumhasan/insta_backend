@@ -17,7 +17,7 @@ import {
 import { defaultStatusOf, displayStatusOf, isSerialised, stockLevelOf } from './inventory.stock';
 import { reservedByItem } from './inventory.reserve';
 import { buildUnitHistory } from './inventory.unitHistory';
-import { SIGN_COMPANY_MARKER, SIGN_COMPANY_NAME, ownerNameLookup } from './inventory.ownerName';
+import { SIGN_COMPANY_MARKER, SIGN_COMPANY_NAME, ownerNameLookup, companyName } from './inventory.ownerName';
 
 export { UNIT_STATUSES };
 
@@ -609,6 +609,7 @@ export class InventoryService {
       serialNo: item?.serialNo || '',
       location: item?.location || 'Warehouse-1',
       owner: item ? (await ownerNameLookup([item]))(item) : 'Sign company',
+      company: await companyName(),
       qty: item?.total ?? item?.available ?? 0,
     };
   }

@@ -64,7 +64,7 @@ async function main() {
   const busiest = scheduled.data.find((o: any) => o.installerName)?.installerName;
   for (const tech of ['', busiest].filter((t) => t !== undefined)) {
     const q = `status=scheduled${tech ? `&installerName=${encodeURIComponent(tech)}` : ''}`;
-    const [whole, plan] = await Promise.all([get(`/orders?${q}&limit=200`), get(`/orders/route-plan?installer=${encodeURIComponent(tech || 'all')}&mode=optimize`)]);
+    const [whole, plan] = await Promise.all([get(`/orders?${q}&limit=200`), get(`/orders/route-plan?installer=${encodeURIComponent(tech || 'all')}&mode=saved`)]);
     const stop = new Map<string, number>();
     plan.data.waypoints.filter((w: any) => w.type === 'stop').forEach((w: any, i: number) => stop.set(String(w.orderNumber), i));
     const expected = [...whole.data].sort((a: any, b: any) => (stop.get(a.id) ?? 1e9) - (stop.get(b.id) ?? 1e9)).map((o: any) => o.id);

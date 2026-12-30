@@ -91,9 +91,10 @@ async function notify(docs: Record<string, unknown>[]) {
   }
 }
 
-export async function notifyCustomers(order: any, title: string, message: string, by = 'Sign company') {
-  const ids = await customerIds(order);
-  const base = { title, message, type: 'approval', referenceId: order.orderNumber, link: orderLink(order.orderNumber), createdBy: by };
+export async function notifyCustomers(order: any, title: string, message: string, by = 'Sign company', type = 'approval') {
+  // The order is already saved by now, so a failed owner lookup must not turn the request into an error.
+  const ids = await customerIds(order).catch(() => [] as string[]);
+  const base = { title, message, type, referenceId: order.orderNumber, link: orderLink(order.orderNumber), createdBy: by };
   // recipientRole '' so only that user sees it ('all' would broadcast).
   await notify(ids.map((id) => ({ ...base, recipientUserId: id, recipientEmail: '', recipientRole: '' })));
 }

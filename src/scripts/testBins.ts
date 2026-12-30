@@ -29,7 +29,7 @@ const fails = async (p: Promise<any>, status: number, re?: RegExp) => {
     const a = await BinService.create({ warehouse: WH, rack: 'a', shelf: '2', bin: '4' });
     const b = await BinService.create({ warehouse: WH, rack: 'A', shelf: '2', bin: '05' });
     ids.push(a.id, b.id);
-    assert.equal(a.code, 'A-2-04'); step('a BIN is named Rack-Shelf-Bin (A-2-04)');
+    assert.equal(a.code, 'A-02-04'); step('a BIN is named Rack-Shelf-Bin (A-02-04)');
     await fails(BinService.create({ warehouse: WH, rack: 'A', shelf: '2', bin: '4' }), 409); step('a duplicate BIN is refused');
     await fails(BinService.create({ warehouse: 'nowhere', rack: 'A', shelf: '1', bin: '1' }), 400); step('an unknown warehouse is refused');
     const list = await BinService.list({ warehouse: WH });
@@ -39,18 +39,18 @@ const fails = async (p: Promise<any>, status: number, re?: RegExp) => {
     await fails(BinService.changeHomeBin(String(item._id), { binId: a.id }, { role: 'Agent', name: 'x' }), 403); step('only Sign Company / Warehouse Manager can set a Home BIN');
     await BinService.changeHomeBin(String(item._id), { binId: a.id }, sc);
     let d: any = await Inventory.findById(item._id).lean();
-    assert.equal(d.homeBinCode, 'A-2-04'); assert.equal(d.shelveNo, 'A-2-04'); step('the first Home BIN is set without a reason and shows as the shelf location');
+    assert.equal(d.homeBinCode, 'A-02-04'); assert.equal(d.shelveNo, 'A-02-04'); step('the first Home BIN is set without a reason and shows as the shelf location');
     await fails(BinService.changeHomeBin(String(item._id), { binId: b.id }, sc), 409); step('changing it needs a confirmation');
     await fails(BinService.changeHomeBin(String(item._id), { binId: b.id, confirm: true }, sc), 400, /reason/); step('and a reason');
     await BinService.changeHomeBin(String(item._id), { binId: b.id, confirm: true, reason: 'Rack moved' }, sc);
     d = await Inventory.findById(item._id).lean();
-    assert.equal(d.homeBinCode, 'A-2-05'); assert.deepEqual([d.binHistory[1].from, d.binHistory[1].to, d.binHistory[1].by], ['A-2-04', 'A-2-05', 'Test SC']); step('the change is logged: who, old BIN, new BIN');
+    assert.equal(d.homeBinCode, 'A-02-05'); assert.deepEqual([d.binHistory[1].from, d.binHistory[1].to, d.binHistory[1].by], ['A-02-04', 'A-02-05', 'Test SC']); step('the change is logged: who, old BIN, new BIN');
 
     const rec: any = await ReturnRecord.create({ inventoryId: String(item._id), itemName: item.product, condition: 'reusable', queueType: 'reusable', status: 'Pending Review' });
     await fails(BinService.checkInReturn(String(rec._id), { itemCode: 'WRONG', binCode: b.barcode }, sc), 400); step('check-in refuses a barcode that is not the item');
-    await fails(BinService.checkInReturn(String(rec._id), { itemCode: 'GTB-1', binCode: a.barcode }, sc), 409, /A-2-05/); step('check-in refuses the wrong shelf and says the right one');
+    await fails(BinService.checkInReturn(String(rec._id), { itemCode: 'GTB-1', binCode: a.barcode }, sc), 409, /A-02-05/); step('check-in refuses the wrong shelf and says the right one');
     await BinService.checkInReturn(String(rec._id), { itemCode: 'gtb-1', binCode: b.barcode }, sc);
-    assert.equal(((await ReturnRecord.findById(rec._id).lean()) as any).checkIn.binCode, 'A-2-05'); step('scanning the item then its Home BIN checks it in');
+    assert.equal(((await ReturnRecord.findById(rec._id).lean()) as any).checkIn.binCode, 'A-02-05'); step('scanning the item then its Home BIN checks it in');
     await fails(BinService.checkInReturn(String(rec._id), { itemCode: 'GTB-1', binCode: b.barcode }, sc), 409); step('it cannot be checked in twice');
 
     const rec2: any = await ReturnRecord.create({ inventoryId: String(item._id), itemName: item.product, condition: 'repair', queueType: 'repair', status: 'Pending Review' });

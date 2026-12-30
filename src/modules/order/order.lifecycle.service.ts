@@ -10,6 +10,7 @@ import { withPullBarcodes } from './order.pullBarcodes';
 import { withChecklists } from './order.checklist';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { isFieldUser, isOriginalRow, needsPullList, tidyChangeRow } from './order.workflow';
+import { notifyCustomers } from './order.designApproval';
 import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
 import { pageMeta, pageParams } from '../../utils/paginate';
 
@@ -68,7 +69,7 @@ export class OrderLifecycleService {
     await NotificationService.safeNotify({
       recipientRole: 'Sign company',
       title: `Payment Processed (${order.orderNumber})`,
-      message: `Payment for ${order.type} at ${order.address} was processed. Status: ${order.status}.`,
+      message: [`Order: ${order.type} at ${order.address}`, 'Payment: processed', `Order status: ${order.status}`].join('\n'),
       type: 'order',
       referenceId: order.orderNumber,
     });
@@ -156,6 +157,7 @@ export class OrderLifecycleService {
         type: 'due_date',
         referenceId: order.orderNumber,
       });
+      await notifyCustomers(order, `Due Date Approved (${order.orderNumber})`, `The due date for ${order.type} at ${order.address} is now ${formatUsDate(nextDate)}.`, currentUser?.name, 'due_date');
     } else if (action === 'reject') {
       order.dueDateRequest = { ...(order.dueDateRequest || {}), status: 'rejected' };
       await NotificationService.safeNotify({
@@ -165,6 +167,7 @@ export class OrderLifecycleService {
         type: 'due_date',
         referenceId: order.orderNumber,
       });
+      await notifyCustomers(order, `Due Date Request Declined (${order.orderNumber})`, `The new due date you asked for on ${order.type} at ${order.address} was declined.`, currentUser?.name, 'due_date');
     } else {
       if (!payload.requestedDate) throw new AppError('Requested due date is required.', 400);
       order.dueDateRequest = {
@@ -351,11 +354,26 @@ export class OrderLifecycleService {
     const list: any[] = order.pullList || [];
     // The scanned code may be one specific unit (DIR-0010-07): that exact unit becomes the one attached to the order.
     const low = clean.toLowerCase();
-    const unit = (inv.units || []).find((u: any) => [u.customBarcode, u.barcode, u.unitId].some((c) => String(c || '').toLowerCase() === low));
+    const lower = (c: any) => String(c || '').toLowerCase();
+    const codesOf = (u: any) => [u.customBarcode, u.barcode, u.unitId, ...(u.legacyCodes || [])].filter(Boolean).map(lower);
+    const unit = (inv.units || []).find((u: any) => codesOf(u).includes(low));
     const unitCode = unit ? String(unit.customBarcode || unit.barcode || unit.unitId || clean) : '';
     const isRemoval = order.type === 'Removal';
     if (!onSite && unit && !isRemoval && unit.status && unit.status !== 'Available') throw new AppError(`Unit ${unitCode} is ${unit.status}, not on the shelf. Scan an available unit of "${inv.product}".`, 409);
-    const target = (unitCode && list.find((i) => !done(i) && same(i) && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase())) || list.find((i) => !done(i) && same(i));
+    let target: any;
+    if (onSite) {
+      // On site a line that names a unit answers only to that unit's label, and a unit is counted once.
+      const itemCodes = [inv.itemId, inv.barcode, inv.customBarcode, ...(inv.legacyCodes || [])].filter(Boolean).map(lower);
+      const namesUnit = (i: any) => !!i.unitCode && !itemCodes.includes(lower(i.unitCode));
+      const held = unit && list.find((i) => codesOf(unit).includes(lower(i.unitCode)));
+      if (held && done(held)) throw new AppError(`Unit ${unitCode} was already scanned.`, 409);
+      target = held || list.find((i) => !done(i) && same(i) && !namesUnit(i));
+      if (!target && list.some((i) => !done(i) && same(i))) {
+        throw new AppError(unit ? `Unit ${unitCode} is not one of the units on this order.` : `This order lists specific units of "${inv.product}". Scan the unit's own label, or tick the box by hand.`, 409);
+      }
+    } else {
+      target = (unitCode && list.find((i) => !done(i) && same(i) && lower(i.unitCode) === lower(unitCode))) || list.find((i) => !done(i) && same(i));
+    }
     if (!onSite && target && unitCode && !isRemoval) {
       // A unit goes on one line only.
       if (list.some((i) => i !== target && i.unitScanned && String(i.unitCode || '').toLowerCase() === unitCode.toLowerCase())) throw new AppError(`Unit ${unitCode} is already scanned on another line of this order.`, 409);
@@ -371,6 +389,12 @@ export class OrderLifecycleService {
     if (onSite) {
       // A post's hardware parts are ticked with it (unless flagged missing).
       target.checked = true;
+      if (isRemoval && target.condition === 'missing') target.condition = 'reusable';
+      // Remember which unit was scanned so the same label is refused next time.
+      if (unitCode && (Number(target.quantity) || 1) === 1) {
+        target.unitCode = unitCode;
+        target.unitScanned = true;
+      }
       if (Array.isArray(target.hardware)) target.hardware = target.hardware.map((h: any) => (h.missing ? h : { ...h, checked: true }));
     } else {
       target.pulled = true;

@@ -21,7 +21,8 @@ import { photographerView } from './order.photographerView';
 import { assertBusinessDay, assertPrintLeadTime, assertPrintTurnaround } from './order.businessDays';
 import { assertPackageQuantity } from '../catalog/catalog.packageQuantity';
 import { renewalsForOrder } from './order.renewal';
-import { listOrders, fieldVisibleClause, fieldLastDay, fieldDayStart } from './order.query';
+import { OrderRouteService } from './order.route.service';
+import { listOrders, fieldVisibleClause, fieldLastDay, fieldDayStart, WAITING_FOR_REMOVAL } from './order.query';
 import { isStripeConfigured } from '../payment/stripe.client';
 import { applyMediaReschedule, prepareMediaOrder } from './order.mediaBooking';
 import { refundOnCancel, recordCancel, syncCancelInvoice } from './order.cancel';
@@ -29,6 +30,7 @@ import { priceOtherServices } from './order.otherServices';
 import { assertBillingAllowed } from './order.billing';
 import { withPullBarcodes } from './order.pullBarcodes';
 import { lockStaffNotes, withChecklists } from './order.checklist';
+import { notifyCustomers } from './order.designApproval';
 import { withLatestChange } from './order.installs';
 import { linkedAgentIds } from '../user/user.links';
 import { deductPrepaid, recordOrderDeduction, returnPrepaid } from '../payment/prepaid.service';
@@ -414,8 +416,10 @@ export class OrderService {
     // Sorting and the startDate/endDate range (on the order, due or completed date) live in order.query.ts.
     const reschedulePolicy = await getReschedulePolicy();
     const fieldWindow = ['Installer', 'Photographer'].includes(currentUser?.role) ? fieldVisibleClause(fieldLastDay(reschedulePolicy.timezone), fieldDayStart(reschedulePolicy.timezone)) : null;
-    const sequence = query.sortBy === 'route' && isStaff(currentUser) ? await OrderMediaService.routeSequence(query.installerName || 'all') : null;
-    const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, fieldWindow, sequence);
+    const sequence = query.sortBy === 'route' && isStaff(currentUser) ? await OrderRouteService.routeSequence(query.installerName || 'all') : null;
+    // The dispatch board (sorted by route) is a technician work list too, so it drops installs waiting for their removal.
+    const workList = fieldWindow || (sequence ? { $nor: [WAITING_FOR_REMOVAL] } : null);
+    const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, workList, sequence);
 
     const formatted = await withPullBarcodes(await withChecklists(orders.map((o: any) => formatOrder(o))));
     const agentImages = await agentImageMap(orders);
@@ -752,6 +756,11 @@ export class OrderService {
         type: 'order',
         referenceId: order.orderNumber,
       });
+      // The customer hears about their own order; a technician hears when their job is called off.
+      if (order.status !== WEATHER_DELAY) await notifyCustomers(order, `Order ${order.status} (${order.orderNumber})`, `${order.type} at ${order.address} is now ${order.status}.`, currentUser?.name, 'order');
+      if (/^cancell?ed$/i.test(order.status) && order.installerEmail) {
+        await NotificationService.safeNotify({ recipientUserId: order.installerId || '', recipientEmail: order.installerEmail, recipientRole: 'Installer', title: `Job Cancelled (${order.orderNumber})`, message: `${order.type} at ${order.address} was cancelled.`, type: 'order', referenceId: order.orderNumber });
+      }
       if (order.status === WEATHER_DELAY && order.agentId) {
         await NotificationService.safeNotify({
           recipientUserId: String(order.agentId),
@@ -779,6 +788,10 @@ export class OrderService {
 
     // Unassign: clear the technician and put the job back in the pending queue to be worked later.
     if (installer.unassign || !String(installer.name || '').trim()) {
+      if (order.installerEmail) {
+        const { NotificationService } = await import('../notification/notification.service');
+        await NotificationService.safeNotify({ recipientUserId: order.installerId || '', recipientEmail: order.installerEmail, recipientRole: 'Installer', title: `Job Removed (${order.orderNumber})`, message: `${order.type} at ${order.address} is no longer assigned to you.`, type: 'order', referenceId: order.orderNumber });
+      }
       order.installerName = '';
       order.installerEmail = '';
       order.installerId = '';
@@ -809,6 +822,7 @@ export class OrderService {
       type: 'order',
       referenceId: order.orderNumber,
     });
+    await notifyCustomers(order, `Order Scheduled (${order.orderNumber})`, `${order.type} at ${order.address} is scheduled with a technician.`, currentUser?.name, 'order');
     return { id: order.orderNumber, status: order.status, installerName: order.installerName };
   }
 
@@ -821,6 +835,7 @@ export class OrderService {
     OrderMediaService.removePhoto(id, target, currentUser);
 
   static getRoutePlan = (query: { installer?: string; mode?: string; warehouseId?: string }, currentUser?: any) =>
-    OrderMediaService.getRoutePlan(query, currentUser);
+    OrderRouteService.getRoutePlan(query, currentUser);
+  static saveRoute = (body: { installer?: unknown; orderNumbers?: unknown }, currentUser?: any) => OrderRouteService.saveRoute(body || {}, currentUser);
 }
 

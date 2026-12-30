@@ -107,6 +107,11 @@ export async function listOrders(filter: Record<string, any>, q: IListQuery, ski
  * and neither do orders paused (On Hold / Delayed by Weather) until the sign company releases them.
  */
 const PAUSED = ['On Hold', 'Delayed by Weather'];
+// An install that is "... Down" only waits for its removal order. The removal is the job, so technicians never get both.
+const DOWN = /^(pending|scheduled|assigned) down$/i;
+const SIGN_UP_TYPES = ['Installation', 'For Sale Directionals', 'Open House Services'];
+export const WAITING_FOR_REMOVAL = { type: { $in: SIGN_UP_TYPES }, status: DOWN };
+export const isWaitingForRemoval = (o: any) => SIGN_UP_TYPES.includes(o.type) && DOWN.test(String(o.status || ''));
 // Finished for the technician: such an order only stays on the list for the rest of the day it was finished.
 const FIELD_DONE = '^(installed|removed|completed|cancelled|canceled|refunded)$';
 export function fieldLastDay(timezone: string, now = new Date()): Date {
@@ -126,13 +131,14 @@ export function fieldDayStart(timezone: string, now = new Date()): Date {
 export const fieldVisibleClause = (lastDay: Date, dayStart: Date): Record<string, any> => ({
   dueAt: { $lte: lastDay },
   status: { $nin: PAUSED },
+  $nor: [WAITING_FOR_REMOVAL],
   $or: [{ status: { $not: { $regex: FIELD_DONE, $options: 'i' } } }, { updatedAt: { $gte: dayStart } }],
 });
 
 /** Same rule for an order already in memory (the route plan). */
 export function inFieldWindow(o: any, lastDay: Date, dayStart?: Date): boolean {
   const text = String(o.dueDate || '');
-  if (PAUSED.includes(o.status)) return false;
+  if (PAUSED.includes(o.status) || isWaitingForRemoval(o)) return false;
   if (dayStart && new RegExp(FIELD_DONE, 'i').test(String(o.status || '')) && !(new Date(o.updatedAt) >= dayStart)) return false;
   if (/^(rush|asap)$/i.test(text)) return true;
   const spec = String(o.specifications?.dueDate || '');

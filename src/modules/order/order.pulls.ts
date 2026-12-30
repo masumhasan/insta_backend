@@ -3,6 +3,7 @@ import { ApiResponse } from '../../utils/apiResponse';
 import { pageMeta, pageParams } from '../../utils/paginate';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { OrderService } from './order.service';
+import { isWaitingForRemoval } from './order.query';
 
 // A Removal has nothing to pull; finished and weather-delayed jobs leave the list.
 const OFF_LIST = ['Installed', 'Removed', 'Completed', 'Cancelled', 'Delayed by Weather'];
@@ -32,7 +33,7 @@ export const getPulls = asyncHandler(async (req, res) => {
     pages = result.meta.totalPages;
   }
 
-  const active = rows.filter((o) => o.pullList?.length && (technician || (o.type !== 'Removal' && !OFF_LIST.includes(o.status))));
+  const active = rows.filter((o) => o.pullList?.length && !isWaitingForRemoval(o) && (technician || (o.type !== 'Removal' && !OFF_LIST.includes(o.status))));
   const toPull = active.filter((o) => !o.readyForInstall);
   const ready = active.filter((o) => o.readyForInstall);
   const tab = req.query.tab === 'ready' ? ready : req.query.tab === 'all' ? active : toPull;
