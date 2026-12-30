@@ -9,7 +9,7 @@ import { isOrderVisibleToUser } from './order.service';
 import { withPullBarcodes } from './order.pullBarcodes';
 import { withChecklists } from './order.checklist';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
-import { isFieldUser, isOriginalRow, tidyChangeRow } from './order.workflow';
+import { isFieldUser, isOriginalRow, needsPullList, tidyChangeRow } from './order.workflow';
 import { buildRevenueBreakdown, isReceived } from './order.revenueBreakdown';
 import { pageMeta, pageParams } from '../../utils/paginate';
 
@@ -267,7 +267,7 @@ export class OrderLifecycleService {
           pulledBy: pulled ? (justPulled ? user?.name || '' : prev?.pulledBy || prev?.checkedBy || '') : '',
         });
       }) as any;
-      if (isFieldUser(user) && !order.pullReadyAt && (order.pullList as any[]).some((i) => !isOriginalRow(i) && checklistSig(i) !== checklistSig(before.get(i.id)))) {
+      if (isFieldUser(user) && needsPullList(order) && !order.pullReadyAt && (order.pullList as any[]).some((i) => !isOriginalRow(i) && checklistSig(i) !== checklistSig(before.get(i.id)))) {
         throw new AppError('Mark the pull list Ready for Transit before starting the checklist.', 409);
       }
     }

@@ -65,8 +65,6 @@ export interface IGetOrdersQuery {
   limit?: string | number;
   /** "1": add the newest change request to each row (`latestChange`), see order.installs.ts. */
   latestChange?: string;
-  /** "1": list each removal under its install (`removals`) instead of as its own row. A removal stays a row of its own when its install is not in the filtered list. */
-  groupRemovals?: string;
 }
 
 /**
@@ -413,33 +411,15 @@ export class OrderService {
       filter.$and = andClauses;
     }
 
-    // One entry per property: hide a removal only when its install is in this same filtered list.
-    // shortcut: the date range is applied later (order.query.ts), so grouping is off while one is set.
-    const grouped = query.groupRemovals === '1' && !query.startDate && !query.endDate;
-    if (grouped) {
-      const refs = (await Order.distinct('specifications.existingOrderId', { type: 'Removal' })).filter((id: any) => /^[0-9a-fA-F]{24}$/.test(String(id)));
-      const installs = await Order.distinct('_id', { $and: [{ ...filter }, { _id: { $in: refs } }] });
-      filter.$and = [...andClauses, { $nor: [{ type: 'Removal', 'specifications.existingOrderId': { $in: installs.map(String) } }] }];
-    }
-
     // Sorting and the startDate/endDate range (on the order, due or completed date) live in order.query.ts.
     const reschedulePolicy = await getReschedulePolicy();
     const fieldWindow = ['Installer', 'Photographer'].includes(currentUser?.role) ? fieldVisibleClause(fieldLastDay(reschedulePolicy.timezone), fieldDayStart(reschedulePolicy.timezone)) : null;
     const sequence = query.sortBy === 'route' && isStaff(currentUser) ? await OrderMediaService.routeSequence(query.installerName || 'all') : null;
     const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, fieldWindow, sequence);
 
-    const removals: any[] = grouped
-      ? await Order.find({ type: 'Removal', 'specifications.existingOrderId': { $in: orders.map((o: any) => String(o._id)) }, ...(scopeClause ? { $and: [scopeClause] } : {}) }).sort({ createdAt: 1 }).lean()
-      : [];
-    const all: any[] = [...orders, ...removals];
-    const formatted = await withPullBarcodes(await withChecklists(all.map((o: any) => formatOrder(o))));
-    const agentImages = await agentImageMap(all);
-    const views = await photographerView(all.map((o: any, i: number) => ({ ...formatted[i], agentImage: agentImages.get(String(o.agentId)) || '', nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) })), currentUser);
-    const rows: any[] = views.slice(0, orders.length);
-    removals.forEach((r, i) => {
-      const at = orders.findIndex((o: any) => String(o._id) === String(r.specifications?.existingOrderId));
-      (rows[at].removals ||= []).push(views[orders.length + i]);
-    });
+    const formatted = await withPullBarcodes(await withChecklists(orders.map((o: any) => formatOrder(o))));
+    const agentImages = await agentImageMap(orders);
+    const rows: any[] = await photographerView(orders.map((o: any, i: number) => ({ ...formatted[i], agentImage: agentImages.get(String(o.agentId)) || '', nextStatuses: nextStatuses(o, currentUser), canReschedule: canRescheduleFor(o, currentUser, reschedulePolicy) })), currentUser);
     return {
       orders: query.latestChange === '1' ? await withLatestChange(rows) : rows,
       meta: {

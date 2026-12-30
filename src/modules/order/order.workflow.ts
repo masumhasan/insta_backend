@@ -38,6 +38,9 @@ const TABLES: Record<string, Table> = {
   'Sign Printing': { ...SINGLE_VISIT, 'Ready for Install': ['Completed'] },
 };
 
+/** A removal has nothing to pull from the warehouse (only a checklist), so it is never gated on Ready for Transit. */
+export const needsPullList = (o: { type?: string }) => o.type !== 'Removal';
+
 const NEEDS_PROOF_PHOTO = ['Installed', 'Removed', 'Completed'];
 const NEEDS_VERIFIED_PULL = ['Installed', 'Completed'];
 const PAUSED = ['On Hold', 'Delayed by Weather'];
