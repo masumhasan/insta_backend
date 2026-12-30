@@ -1,3 +1,5 @@
+import { SignCompany } from '../tenant/signCompany.model';
+import { currentCompany } from '../tenant/context';
 import { assertNotOnPaymentHold, assertSignCompanyCanEdit, paymentPostedNote } from './order.lock';
 import { Order } from './order.model';
 import { Inventory } from '../inventory/inventory.model';
@@ -446,7 +448,14 @@ export class OrderLifecycleService {
       throw new AppError('No valid rows with property address found in CSV.', 400);
     }
 
-    const inserted = await Order.insertMany(batch, { ordered: false });
+    // insertMany skips the save hook: open work pays the platform fee like any order, finished history does not.
+    const company: any = await SignCompany.findById(currentCompany()).select('fees').lean();
+    const priced = batch.map((o) => ({
+      ...o,
+      platformFeeRule: /^(installed|completed|removed|cancell?ed)$/i.test(o.status) ? undefined : company?.fees?.[o.type],
+      platformFeeCents: 0,
+    }));
+    const inserted = await Order.insertMany(priced, { ordered: false });
     const { ClientInvoiceService } = await import('../invoice/clientInvoice.service');
     await Promise.allSettled(inserted.map((ord) => ClientInvoiceService.syncFromOrder(ord)));
     return { importedCount: inserted.length };

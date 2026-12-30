@@ -5,6 +5,7 @@
 //    (Items & Pricing → Add-On Services, read by GET /catalog/add-ons?orderType=…)
 //  - the "Other services" request list: `service` items in the "Other Services" category with
 //    options.orderType = 'other_services' (price 0 = quote)
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { config } from '../config/env';
 import { AppSetting } from '../modules/ops/ops.model';

@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import { connectDatabase, disconnectDatabase } from '../config/database';
 import { User } from '../modules/auth/user.model';
 const DEMO_PASSWORD = process.env.SEED_DEMO_PASSWORD || '';

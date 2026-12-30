@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export interface IServiceItemDocument extends Document {
   type:
@@ -86,4 +87,5 @@ const serviceItemSchema = new Schema<IServiceItemDocument>(
   { timestamps: true }
 );
 
+serviceItemSchema.plugin(tenantScoped);
 export const ServiceItem = mongoose.model<IServiceItemDocument>('ServiceItem', serviceItemSchema);

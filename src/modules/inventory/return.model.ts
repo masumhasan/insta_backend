@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 /** One decision on a queue item (or its reversal). `applied` is exactly the stock change that decision made, so a reversal can undo it. */
 export interface IReturnHistoryEntry {
@@ -106,4 +107,5 @@ const returnRecordSchema = new Schema<IReturnRecordDocument>(
   { timestamps: true }
 );
 
+returnRecordSchema.plugin(tenantScoped);
 export const ReturnRecord = mongoose.model<IReturnRecordDocument>('ReturnRecord', returnRecordSchema);

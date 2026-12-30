@@ -1,4 +1,5 @@
 import { Schema, model, Document } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export const LEAD_TYPES = ['Agent', 'Office', 'Sign Company'] as const;
 /** 'admin' = the platform Admin's CRM (sign companies being recruited); 'sign_company' = each sign company team's CRM. */
@@ -48,4 +49,5 @@ const leadSchema = new Schema<ILeadDocument>(
   { timestamps: true }
 );
 
+leadSchema.plugin(tenantScoped);
 export const Lead = model<ILeadDocument>('Lead', leadSchema);

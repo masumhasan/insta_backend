@@ -2,6 +2,7 @@
 // Starts the real app and checks the paged order lists (Dispatch Board, Pull List, Revenue, Technician Invoices) and the
 // dashboard counts against the unpaged data. Real database from backend/.env: only GET requests, and the two writes a GET
 // can trigger (map pins, installer payout refresh) are switched off below, so nothing is changed.
+import '../modules/tenant/script';
 import http from 'http';
 import mongoose from 'mongoose';
 import app from '../app';

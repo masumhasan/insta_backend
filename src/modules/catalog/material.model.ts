@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export interface IMaterialDocument extends Document {
   name: string;
@@ -32,5 +33,6 @@ const materialSchema = new Schema<IMaterialDocument>(
   { timestamps: true }
 );
 
+materialSchema.plugin(tenantScoped);
 export const Material = mongoose.model<IMaterialDocument>('Material', materialSchema);
 

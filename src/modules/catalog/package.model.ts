@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export const PACKAGE_CATEGORIES = ['media', 'open_house', 'for_sale'] as const;
 export type PackageCategory = (typeof PACKAGE_CATEGORIES)[number];
@@ -67,4 +68,5 @@ const packageSchema = new Schema<IPackageDocument>(
   { timestamps: true }
 );
 
+packageSchema.plugin(tenantScoped);
 export const Package = mongoose.model<IPackageDocument>('Package', packageSchema);

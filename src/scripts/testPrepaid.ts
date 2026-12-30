@@ -2,6 +2,7 @@
  * Prepaid balance + Invoice Later checks against the database in .env (restores everything it touches):
  *   npx ts-node src/scripts/testPrepaid.ts
  */
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { config } from '../config/env';
 import { User } from '../modules/auth/user.model';

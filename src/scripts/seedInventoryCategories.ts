@@ -3,6 +3,7 @@
 //  1. Inventory items saved as "Sign post" become "Sign Post", and "Hardware / Stakes" becomes "Hardware".
 //  2. Items & Pricing > Categories gets the standard item types (Sign Post, Main Panel, Rider, Lockbox, Brochure Box,
 //     Directional, Hardware) when they are missing; an old "Sign post" / "Hardware / Stakes" category is renamed.
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { config } from '../config/env';
 import { Inventory } from '../modules/inventory/inventory.model';

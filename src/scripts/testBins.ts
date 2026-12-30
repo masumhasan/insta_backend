@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/testBins.ts
 // Shelf BINs: create, guarded Home BIN change with history, and the return check-in (scan item, then BIN). Uses throwaway
 // "guardtest" records on a throwaway warehouse and removes them at the end.
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { connectDatabase } from '../config/database';

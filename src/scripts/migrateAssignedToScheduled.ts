@@ -3,6 +3,7 @@
 //   Apply:                              npx ts-node src/scripts/migrateAssignedToScheduled.ts --apply
 // The API already reads "Assigned ..." as "Scheduled ..." and the field workflow accepts both, so this is optional
 // tidying of the stored data. Safe to run twice.
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { config } from '../config/env';
 import { Order } from '../modules/order/order.model';

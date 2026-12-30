@@ -2,6 +2,7 @@
 // Starts the real Express app on a random port and calls routes with no token and with a token for each role.
 // It mostly reads. Every write it attempts is one that MUST be refused; anything it manages to create by mistake
 // is named "guardtest" and removed at the end. Requires MONGODB_URI (the real database) in backend/.env.
+import '../modules/tenant/script';
 import http from 'http';
 import mongoose from 'mongoose';
 import app from '../app';
@@ -22,7 +23,7 @@ async function main() {
   const base = `http://127.0.0.1:${(server.address() as any).port}`;
 
   const tokenFor = async (role: string) => {
-    const u: any = await User.findOne({ role, status: { $nin: ['blocked', 'pending_approval', 'rejected'] } });
+    const u: any = await User.findOne({ role, status: { $nin: ['blocked', 'pending', 'pending_approval', 'rejected'] } });
     return u ? { id: String(u._id), token: u.generateAccessToken() as string } : null;
   };
   const roles = ['Admin', 'Agent', 'Assistant', 'Installer', 'Warehouse manager', 'Team Lead'];
@@ -201,6 +202,18 @@ async function main() {
     { who: 'Agent', method: 'GET', path: '/ops/media-availability?date=2099-03-02&durationMinutes=5', expect: 400, note: 'duration too short' },
     { who: 'Agent', method: 'POST', path: '/orders', body: { type: 'Media Services', address: '1 Guard Test Rd, Dallas, TX', subtotal: 1, specifications: { media: { packageId: NOBODY }, appointmentDate: '2099-03-02', appointmentSlot: '10:00 AM' } }, expect: 400, note: 'unknown media package' },
     { who: 'Agent', method: 'POST', path: '/orders', body: { type: 'Media Services', address: '1 Guard Test Rd, Dallas, TX', subtotal: 1, specifications: { media: { serviceIds: [] }, appointmentDate: '2099-03-02', appointmentSlot: '10:00 AM' } }, expect: 400, note: 'nothing selected' },
+    // ---- several sign companies
+    { who: 'nobody', method: 'GET', path: '/auth/companies', expect: 401 },
+    { who: 'nobody', method: 'POST', path: '/auth/switch-company', body: { companyId: 'instapost' }, expect: 401 },
+    { who: 'nobody', method: 'POST', path: '/auth/companies/instapost/join', expect: 401 },
+    { who: 'Installer', method: 'POST', path: '/auth/companies/instapost/join', expect: 403, note: 'field staff belong to one company' },
+    { who: 'Agent', method: 'GET', path: '/auth/companies', expect: 200 },
+    { who: 'nobody', method: 'GET', path: '/admin/companies', expect: 401 },
+    { who: 'Agent', method: 'GET', path: '/admin/companies', expect: 403 },
+    { who: 'Team Lead', method: 'POST', path: '/admin/companies', body: { name: 'guardtest' }, expect: 403 },
+    { who: 'Agent', method: 'PATCH', path: '/admin/companies/instapost', body: {}, expect: 403 },
+    { who: 'Agent', method: 'GET', path: '/admin/companies/instapost/fees?month=2099-01', expect: 403 },
+    { who: 'Admin', method: 'GET', path: '/admin/companies', expect: 200 },
     // ---- card payments (Stripe): 503 is fine when STRIPE_SECRET_KEY is not set
     { who: 'nobody', method: 'GET', path: '/leads', expect: 401 },
     { who: 'nobody', method: 'POST', path: `/leads/${NOBODY}/convert`, expect: 401 },

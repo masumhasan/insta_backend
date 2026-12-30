@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import { connectDatabase, disconnectDatabase } from '../config/database';
 import { ClientInvoice, TechnicianInvoice } from '../modules/invoice/invoice.model';
 import { recalculateTechTotals } from '../modules/invoice/technicianInvoice.service';

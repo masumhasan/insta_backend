@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/testPagingInventory.ts
 // Read-only (GET requests only, real database from backend/.env): the paged inventory, group, return, replacement-fee
 // and BIN lists must add up to what the unpaged lists return, without showing anyone more than before.
+import '../modules/tenant/script';
 import http from 'http';
 import mongoose from 'mongoose';
 import app from '../app';

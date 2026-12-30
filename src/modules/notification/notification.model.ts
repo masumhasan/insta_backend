@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export interface INotificationDocument extends Document {
   recipientUserId?: string;
@@ -33,11 +34,13 @@ const notificationSchema = new Schema<INotificationDocument>(
     referenceId: { type: String, default: '' },
     link: { type: String, default: '' },
     read: { type: Boolean, default: false, index: true },
-    dedupeKey: { type: String, unique: true, sparse: true },
+    dedupeKey: { type: String },
     createdBy: { type: String, default: 'System' },
   },
   { timestamps: true }
 );
 
+notificationSchema.index({ dedupeKey: 1, signCompanyId: 1 }, { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string' } } });
+notificationSchema.plugin(tenantScoped);
 export const Notification = mongoose.model<INotificationDocument>('Notification', notificationSchema);
 

@@ -2,6 +2,7 @@ import { UploadApiOptions, UploadApiResponse } from 'cloudinary';
 import { configureCloudinary } from '../config/cloudinary';
 import { config } from '../config/env';
 import { AppError } from './apiError';
+import { DEFAULT_COMPANY, tenant } from '../modules/tenant/context';
 
 export interface CloudinaryUploadResult {
   imageUrl: string;
@@ -29,7 +30,19 @@ const VALID_FOLDERS = new Set([
 export function sanitizeFolder(folder?: string): string {
   const clean = (folder || 'general').toLowerCase().replace(/[^a-z0-9_-]/g, '');
   const sub = VALID_FOLDERS.has(clean) ? clean : 'general';
-  return `instapost/${sub}`;
+  return `${companyFolder()}${sub}`;
+}
+
+/** Each sign company uploads into its own folder. The first one keeps the paths it always had. */
+function companyFolder(): string {
+  const id = tenant()?.companyId || DEFAULT_COMPANY;
+  return id === DEFAULT_COMPANY ? 'instapost/' : `instapost/c/${id}/`;
+}
+
+/** A company can only delete its own files. */
+function ownsAsset(publicId: string): boolean {
+  const own = companyFolder();
+  return own === 'instapost/' ? !publicId.startsWith('instapost/c/') : publicId.startsWith(own);
 }
 
 export function isBase64DataUri(value?: string | null): boolean {
@@ -111,7 +124,7 @@ export class CloudinaryService {
   }
 
   static async deleteAsset(publicId?: string | null): Promise<boolean> {
-    if (!publicId || typeof publicId !== 'string' || !publicId.trim()) {
+    if (!publicId || typeof publicId !== 'string' || !publicId.trim() || !ownsAsset(publicId.trim())) {
       return false;
     }
 

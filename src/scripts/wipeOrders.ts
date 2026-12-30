@@ -5,6 +5,7 @@
  *   npx ts-node src/scripts/wipeOrders.ts             dry run: counts only
  *   npx ts-node src/scripts/wipeOrders.ts --confirm   backs up to ../backups/, then deletes (not reversible without the backup)
  */
+import '../modules/tenant/script';
 import fs from 'fs';
 import path from 'path';
 import mongoose from 'mongoose';

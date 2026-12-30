@@ -2,6 +2,7 @@ import { User } from '../auth/user.model';
 import { ServiceItem } from '../catalog/service.model';
 import { AppError } from '../../utils/apiError';
 import { applyLinks } from './user.links';
+import { assertEmailFree, assertOwnLogin } from '../tenant/membership';
 
 const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
 
@@ -15,7 +16,8 @@ export async function applyStaffProfileFields(user: any, payload: any) {
     const email = String(payload.email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError('Enter a valid email address.', 400);
     if (email !== user.email) {
-      if (await User.exists({ email, _id: { $ne: user._id } })) throw new AppError('A user with this email already exists.', 409);
+      await assertOwnLogin(user, 'email');
+      await assertEmailFree(email, user._id);
       user.email = email;
     }
   }

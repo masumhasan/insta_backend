@@ -6,10 +6,12 @@ import { User } from '../auth/user.model';
 import { NotificationService } from '../notification/notification.service';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { AppError } from '../../utils/apiError';
-import { getStripe, isStripeConfigured, isStripeError } from './stripe.client';
+import { companyStripeAccount, getStripe, isStripeConfigured, isStripeError } from './stripe.client';
+import { feeForCharge } from '../tenant/platformFee';
 import { assertOwnedCard, getCustomerId, listCards } from './card.service';
 import { billingAccountId, officeCardPayer } from './prepaid.service';
 import { notifyCustomers } from '../order/order.designApproval';
+import { brandName } from '../tenant/brand';
 
 /** A charge that has been running longer than this is treated as abandoned (crashed request) and may be retried. */
 const LOCK_STALE_MS = 2 * 60 * 1000;
@@ -124,7 +126,7 @@ const recordFailure = async (order: any, attempt: number, message: string, code:
  * (3) a Stripe idempotency key per attempt: the attempt number only grows after a definite decline.
  */
 export const chargeOrder = async (ref: string, paymentMethodId: string, currentUser: any) => {
-  const stripe = getStripe();
+  const stripe = await getStripe();
   const order = await loadVisibleOrder(ref, currentUser);
   if (order.paymentStatus === 'Paid') throw new AppError('This order is already paid.', 409);
   if (/cancel/i.test(order.status)) throw new AppError('Cancelled orders cannot be charged.', 400);
@@ -167,6 +169,9 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
   const by = currentUser?.name || 'Staff';
   const unlock = () => Order.updateOne({ _id: order._id }, { $set: { 'payment.lockedAt': null } });
 
+  // Only a connected account can pay the platform its fee out of the charge; otherwise it shows as owed in the report.
+  const fee = (await companyStripeAccount()) ? feeForCharge(locked, amount) : 0;
+
   let intent;
   try {
     intent = await stripe.paymentIntents.create(
@@ -177,7 +182,8 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
         payment_method: paymentMethodId,
         off_session: true,
         confirm: true,
-        description: `Instapost order ${order.orderNumber}`,
+        ...(fee ? { application_fee_amount: fee } : {}),
+        description: `${await brandName()} order ${order.orderNumber}`,
         metadata: { orderId: String(order._id), orderNumber: order.orderNumber, chargedBy: by, ...(via ? { officeId: via.id } : {}) },
       },
       { idempotencyKey: `order-${order._id}-charge-${attempt}` }
@@ -211,6 +217,7 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
     fresh.paymentStatus = 'Paid'; // the Order pre-save hook releases an On Hold order into the queue
     fresh.paymentMethod = 'credit_card';
     fresh.amountSettled = 0;
+    fresh.platformFeeCents = Number(fresh.platformFeeCents || 0) + fee;
     // The key is spent: a later charge (an extra added to this paid order) needs its own idempotency key.
     fresh.payment = { ...(fresh.payment || {}), attempts: attempt + 1, intentId: intent.id, paidAt: new Date(), card, lastError: undefined, lockedAt: null, ...(via ? { officeId: via.id, officeName: via.name } : {}) };
     paymentPostedNote(fresh, 'card charged', currentUser);

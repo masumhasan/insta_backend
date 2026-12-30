@@ -11,6 +11,9 @@ import {
   getMe,
   updateProfile,
   changePassword,
+  getCompanies,
+  requestToJoin,
+  switchCompany,
 } from './auth.controller';
 import { authenticate } from '../../middlewares/auth.middleware';
 import { getTerms, acceptTerms } from './auth.terms';
@@ -34,6 +37,9 @@ router.patch('/profile', authenticate, updateProfile);
 router.post('/change-password', authenticate, blockWhenImpersonating('change the password'), changePassword);
 router.post('/impersonation/exchange', limiter(20, 15), exchangeImpersonation);
 router.post('/impersonation/end', authenticate, endImpersonation);
+router.get('/companies', authenticate, getCompanies);
+router.post('/companies/:id/join', limiter(10, 60), authenticate, blockWhenImpersonating('join a sign company'), requestToJoin);
+router.post('/switch-company', authenticate, blockWhenImpersonating('switch sign company'), switchCompany);
 router.get('/terms', authenticate, getTerms);
 router.post('/accept-terms', authenticate, acceptTerms);
 

@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 /** One line of a customer's prepaid balance history (top-ups, orders paid from the balance, refunds, corrections). */
 const prepaidEntrySchema = new Schema(
@@ -15,4 +16,5 @@ const prepaidEntrySchema = new Schema(
   { timestamps: true }
 );
 
+prepaidEntrySchema.plugin(tenantScoped);
 export const PrepaidEntry = mongoose.models.PrepaidEntry || mongoose.model('PrepaidEntry', prepaidEntrySchema);

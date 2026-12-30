@@ -2,6 +2,7 @@
 // End-to-end check of Stripe card charging in TEST mode (refuses to run with a live key).
 // Creates a temporary "guardtest" agent + On Hold order, saves Stripe test cards, charges, and checks that a second
 // charge is refused and that a decline is recorded. Everything it creates (DB rows and the Stripe customer) is removed.
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { connectDatabase } from '../config/database';
 import { config } from '../config/env';
@@ -26,7 +27,7 @@ const expectError = async (fn: () => Promise<unknown>, status: number, label: st
 async function main() {
   if (!config.stripe.secretKey.startsWith('sk_test_')) throw new Error('STRIPE_SECRET_KEY must be a test key (sk_test_...).');
   await connectDatabase();
-  const stripe = getStripe();
+  const stripe = await getStripe();
   const stamp = Date.now();
   const agent: any = await User.create({ name: 'guardtest pay', email: `guardtest+pay${stamp}@example.com`, password: `Guard#${stamp}`, role: 'Agent' });
   const staff = { _id: new mongoose.Types.ObjectId(), role: 'Sign company', name: 'guardtest staff' };

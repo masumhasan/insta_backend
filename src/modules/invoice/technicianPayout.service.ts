@@ -3,7 +3,7 @@ import { User } from '../auth/user.model';
 import { Order } from '../order/order.model';
 import { TechnicianInvoice } from './invoice.model';
 import { recalculateTechTotals } from './technicianInvoice.service';
-import { Counter, nextSequence } from '../inventory/counter.model';
+import { nextSequence, raiseSequence } from '../inventory/counter.model';
 import { formatUsDate } from '../../utils/formatUsDate';
 import { getPhotographerSettings, getTechnicianInvoicing, invoicePeriod } from '../ops/ops.fieldSettings';
 import { parseSqFt, priceForSqFt, sqFtTiers } from '../catalog/catalog.mediaPricing';
@@ -83,7 +83,7 @@ async function nextInvoiceNumber() {
     { $project: { n: { $toInt: { $substrBytes: ['$invoiceNumber', 5, 20] } } } },
     { $group: { _id: null, max: { $max: '$n' } } },
   ]);
-  await Counter.updateOne({ _id: 'technician-invoice' }, { $max: { seq: Math.max(10000, top?.max || 0) } }, { upsert: true });
+  await raiseSequence('technician-invoice', Math.max(10000, top?.max || 0));
   return `TECH-${await nextSequence('technician-invoice')}`;
 }
 

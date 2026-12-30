@@ -4,6 +4,7 @@ import { ApiResponse } from '../../utils/apiResponse';
 import { ClientInvoiceService } from './clientInvoice.service';
 import { TechnicianInvoiceService } from './technicianInvoice.service';
 import { runInvoiceEmails } from './invoice.email';
+import { forEachCompany } from '../tenant/companies';
 import { config } from '../../config/env';
 import { AppError } from '../../utils/apiError';
 import { timingSafeEqual } from 'crypto';
@@ -14,7 +15,7 @@ export const runInvoiceEmailJob = asyncHandler(async (req: Request, res: Respons
   const given = Buffer.from(String(req.headers.authorization || ''));
   const want = Buffer.from(`Bearer ${config.cronSecret}`);
   if (given.length !== want.length || !timingSafeEqual(given, want)) throw new AppError('Unauthorized.', 401);
-  ApiResponse.success(res, 200, 'Invoice emails processed', await runInvoiceEmails());
+  ApiResponse.success(res, 200, 'Invoice emails processed', await forEachCompany(() => runInvoiceEmails()));
 });
 
 export const getClientInvoices = asyncHandler(async (req: Request, res: Response) => {

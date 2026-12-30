@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import { connectDatabase, disconnectDatabase } from '../config/database';
 import { AppSetting } from '../modules/ops/ops.model';
 import { DEFAULT_PLY_RULES, PLY_RULES_KEY } from '../modules/inventory/inventory.plyRules';

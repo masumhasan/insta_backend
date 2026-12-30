@@ -34,9 +34,9 @@ export interface IPdfLine {
   size?: number;
 }
 
-export function buildInvoicePdfBuffer(headerTitle: string, bodyLines: IPdfLine[]): Buffer {
+export function buildInvoicePdfBuffer(headerTitle: string, bodyLines: IPdfLine[], brand = 'Instapost'): Buffer {
   const expanded: IPdfLine[] = [
-    { text: 'INSTAPOST — INVOICE STATEMENT', bold: true, size: 16 },
+    { text: `${brand.toUpperCase()} — INVOICE STATEMENT`, bold: true, size: 16 },
     { text: headerTitle, bold: true, size: 12 },
     { text: '------------------------------------------------------------------------------------', size: 10 },
   ];

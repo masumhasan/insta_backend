@@ -1,5 +1,6 @@
 // Run: npx ts-node src/scripts/testPagingUsers.ts
 // Read-only: starts the real app and GETs /admin/users pages, searches and CRM grid filters. Writes nothing.
+import '../modules/tenant/script';
 import http from 'http';
 import mongoose from 'mongoose';
 import app from '../app';

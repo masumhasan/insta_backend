@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export type ClientPaymentStatus = 'Paid' | 'Unpaid' | 'Failed' | 'Refunded' | 'Partially Refunded';
 
@@ -62,7 +63,7 @@ export interface IClientInvoiceDocument extends Document {
 
 const clientInvoiceSchema = new Schema<IClientInvoiceDocument>(
   {
-    invoiceNo: { type: String, required: true, unique: true, index: true },
+    invoiceNo: { type: String, required: true },
     orderId: { type: String, default: '', index: true },
     clientName: { type: String, required: true, default: 'Client' },
     clientEmail: { type: String, default: '' },
@@ -124,6 +125,8 @@ const clientInvoiceSchema = new Schema<IClientInvoiceDocument>(
   { timestamps: true }
 );
 
+clientInvoiceSchema.index({ invoiceNo: 1, signCompanyId: 1 }, { unique: true });
+clientInvoiceSchema.plugin(tenantScoped);
 export const ClientInvoice = mongoose.model<IClientInvoiceDocument>('ClientInvoice', clientInvoiceSchema);
 
 export interface ITechServiceLine {
@@ -189,7 +192,7 @@ export interface ITechnicianInvoiceDocument extends Document {
 
 const technicianInvoiceSchema = new Schema<ITechnicianInvoiceDocument>(
   {
-    invoiceNumber: { type: String, required: true, unique: true, index: true },
+    invoiceNumber: { type: String, required: true },
     technicianName: { type: String, required: true, index: true },
     technicianEmail: { type: String, default: '' },
     technicianAvatar: { type: String, default: '' },
@@ -252,5 +255,7 @@ const technicianInvoiceSchema = new Schema<ITechnicianInvoiceDocument>(
   { timestamps: true }
 );
 
+technicianInvoiceSchema.index({ invoiceNumber: 1, signCompanyId: 1 }, { unique: true });
+technicianInvoiceSchema.plugin(tenantScoped);
 export const TechnicianInvoice = mongoose.model<ITechnicianInvoiceDocument>('TechnicianInvoice', technicianInvoiceSchema);
 

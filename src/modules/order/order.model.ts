@@ -1,6 +1,9 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { stampStatusDates } from './order.dates';
 import { pendingStatusFor, scheduledStatusFor } from './order.workflow';
+import { tenantScoped } from '../tenant/plugin';
+import { currentCompany } from '../tenant/context';
+import { SignCompany } from '../tenant/signCompany.model';
 
 export interface IOrderPhoto {
   imageUrl: string;
@@ -121,6 +124,8 @@ export interface IOrderDocument extends Document {
     returnId?: string;
   }[];
   specifications?: any;
+  platformFeeRule?: { type: 'flat' | 'percent'; value: number };
+  platformFeeCents?: number;
   refunds?: {
     id: string;
     type: 'full' | 'partial';
@@ -178,7 +183,10 @@ const orderPhotoSchema = new Schema<IOrderPhoto>(
 
 const orderSchema = new Schema<IOrderDocument>(
   {
-    orderNumber: { type: String, required: true, unique: true, index: true },
+    orderNumber: { type: String, required: true },
+    /** The platform fee rule in force when the order was placed, and what card charges have collected (tenant/platformFee.ts). */
+    platformFeeRule: { type: Schema.Types.Mixed, immutable: true },
+    platformFeeCents: { type: Number, default: 0 },
     type: { type: String, required: true, default: 'Installation' },
     address: { type: String, required: true },
     agent: { type: String, required: true },
@@ -324,4 +332,12 @@ orderSchema.pre('save', async function (next) {
   }
 });
 
+orderSchema.index({ orderNumber: 1, signCompanyId: 1 }, { unique: true });
+orderSchema.pre('save', async function (this: any) {
+  if (!this.isNew) return;
+  const company: any = await SignCompany.findById(currentCompany()).select('fees').lean();
+  this.platformFeeRule = company?.fees?.[this.type]; // never taken from the request
+  this.platformFeeCents = 0;
+});
+orderSchema.plugin(tenantScoped);
 export const Order = mongoose.model<IOrderDocument>('Order', orderSchema);

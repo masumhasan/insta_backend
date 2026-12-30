@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export interface ICouponDocument extends Document {
   code: string;
@@ -16,7 +17,7 @@ export interface ICouponDocument extends Document {
 
 const couponSchema = new Schema<ICouponDocument>(
   {
-    code: { type: String, required: true, unique: true, uppercase: true, trim: true },
+    code: { type: String, required: true, uppercase: true, trim: true },
     discountType: { type: String, enum: ['percentage', 'fixed'], default: 'percentage' },
     discountValue: { type: Number, required: true, default: 0 },
     minOrderAmount: { type: Number, default: 0 },
@@ -29,5 +30,7 @@ const couponSchema = new Schema<ICouponDocument>(
   { timestamps: true }
 );
 
+couponSchema.index({ code: 1, signCompanyId: 1 }, { unique: true });
+couponSchema.plugin(tenantScoped);
 export const Coupon = mongoose.model<ICouponDocument>('Coupon', couponSchema);
 

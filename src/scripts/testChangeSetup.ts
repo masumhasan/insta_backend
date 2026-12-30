@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import { applyChanges } from '../modules/order/order.checklist';
 

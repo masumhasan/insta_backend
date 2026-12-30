@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import { connectDatabase, disconnectDatabase } from '../config/database';
 import { ServiceItem } from '../modules/catalog/service.model';
 

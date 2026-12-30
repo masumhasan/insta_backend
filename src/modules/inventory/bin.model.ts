@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export const BIN_KINDS = ['storage', 'repair', 'damaged'] as const;
 export type BinKind = (typeof BIN_KINDS)[number];
@@ -26,12 +27,14 @@ const binSchema = new Schema<IBinDocument>(
     shelf: { type: String, default: '', trim: true, uppercase: true },
     bin: { type: String, default: '', trim: true, uppercase: true },
     code: { type: String, required: true, trim: true, uppercase: true },
-    barcode: { type: String, required: true, unique: true },
+    barcode: { type: String, required: true },
     kind: { type: String, enum: BIN_KINDS, default: 'storage' },
     active: { type: Boolean, default: true },
   },
   { timestamps: true }
 );
-binSchema.index({ warehouse: 1, code: 1 }, { unique: true });
 
+binSchema.index({ barcode: 1, signCompanyId: 1 }, { unique: true });
+binSchema.index({ warehouse: 1, code: 1, signCompanyId: 1 }, { unique: true });
+binSchema.plugin(tenantScoped);
 export const Bin = mongoose.model<IBinDocument>('Bin', binSchema);

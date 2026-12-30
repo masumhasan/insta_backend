@@ -2,6 +2,7 @@
 // Starts the real app and checks the "Admin acts as a Sign Company" handoff, its audit log, the Terms & Conditions
 // acknowledgement and the write limits on Academy / Terms & Pricing / Terms settings. Real database from backend/.env;
 // the test only writes a throw-away setting and audit rows, which it removes at the end.
+import '../modules/tenant/script';
 import http from 'http';
 import mongoose from 'mongoose';
 import app from '../app';

@@ -40,7 +40,7 @@ const warehouseWriters = authorizeRoles(...STAFF_ROLES, 'Warehouse manager');
 
 // The public site reads the FAQ without signing in; every other catalog route needs a signed-in user.
 const publicFaqOnly = (req: Request, res: Response, next: NextFunction) =>
-  (req.params.type || req.query.type) === 'faq' ? next() : authenticate(req, res, next);
+  (req.query.type || req.params.type) === 'faq' ? next() : authenticate(req, res, next); // same order as the controller
 router.get('/items', publicFaqOnly, getServiceItems);
 router.get('/items/:type', publicFaqOnly, getServiceItems);
 router.use(authenticate);

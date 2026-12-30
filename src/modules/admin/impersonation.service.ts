@@ -4,6 +4,10 @@ import { User } from '../auth/user.model';
 import { config } from '../../config/env';
 import { AppError } from '../../utils/apiError';
 import { ImpersonationCode, ImpersonationLog } from './impersonation.model';
+import { runAsPlatform } from '../tenant/context';
+
+/** An Admin acts across companies, so these lookups are not limited to one. */
+const accountById = (id: unknown, fields = '') => runAsPlatform(() => User.findById(id).select(fields));
 
 /** Accounts of a sign company an Admin may act as. */
 export const IMPERSONABLE_ROLES = ['Sign company', 'Office Manager'];
@@ -16,7 +20,7 @@ const hash = (code: string) => createHash('sha256').update(code).digest('hex');
 export class ImpersonationService {
   /** Admin picks a Sign Company user; returns a one-time code (valid 60 seconds). */
   static async start(adminId: string, targetId: string, ip = '') {
-    const [admin, target] = await Promise.all([User.findById(adminId), User.findById(targetId)]);
+    const [admin, target] = await Promise.all([accountById(adminId), accountById(targetId)]);
     if (!admin || admin.role !== 'Admin') throw new AppError('Only a Platform Admin can act as a Sign Company.', 403);
     if (!target || !IMPERSONABLE_ROLES.includes(target.role)) throw new AppError('Sign Company account not found.', 404);
     if (target.status !== 'active') throw new AppError('That account is not active.', 400);
@@ -43,7 +47,7 @@ export class ImpersonationService {
     );
     if (!doc) throw new AppError('This link has expired. Open the company again from the Admin portal.', 401);
 
-    const [admin, target] = await Promise.all([User.findById(doc.adminId), User.findById(doc.targetId)]);
+    const [admin, target] = await Promise.all([accountById(doc.adminId), accountById(doc.targetId)]);
     if (!admin || admin.role !== 'Admin' || admin.status === 'blocked') throw new AppError('Admin account is no longer valid.', 403);
     if (!target || target.status !== 'active' || !IMPERSONABLE_ROLES.includes(target.role)) throw new AppError('That account is not available.', 403);
 
@@ -65,8 +69,8 @@ export class ImpersonationService {
     adminId: string; targetId: string; event: 'action' | 'end'; method?: string; path?: string; statusCode?: number; ip?: string;
   }) {
     const [admin, target] = await Promise.all([
-      User.findById(entry.adminId).select('name'),
-      User.findById(entry.targetId).select('name'),
+      accountById(entry.adminId, 'name'),
+      accountById(entry.targetId, 'name'),
     ]);
     await ImpersonationLog.create({ ...entry, adminName: admin?.name || '', targetName: target?.name || '' });
   }

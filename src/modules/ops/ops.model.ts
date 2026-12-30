@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export interface IAppSettingDocument extends Document {
   key: string;
@@ -8,13 +9,15 @@ export interface IAppSettingDocument extends Document {
 
 const appSettingSchema = new Schema<IAppSettingDocument>(
   {
-    key: { type: String, required: true, unique: true, index: true },
+    key: { type: String, required: true },
     value: { type: Schema.Types.Mixed, default: {} },
     updatedBy: { type: String, default: '' },
   },
   { timestamps: true }
 );
 
+appSettingSchema.index({ key: 1, signCompanyId: 1 }, { unique: true });
+appSettingSchema.plugin(tenantScoped);
 export const AppSetting = mongoose.model<IAppSettingDocument>('AppSetting', appSettingSchema);
 
 export interface IMediaTaskDocument extends Document {
@@ -60,6 +63,7 @@ const mediaTaskSchema = new Schema<IMediaTaskDocument>(
   { timestamps: true }
 );
 
+mediaTaskSchema.plugin(tenantScoped);
 export const MediaTask = mongoose.model<IMediaTaskDocument>('MediaTask', mediaTaskSchema);
 
 export interface ICalendarEventDocument extends Document {
@@ -85,6 +89,7 @@ const calendarEventSchema = new Schema<ICalendarEventDocument>(
   { timestamps: true }
 );
 
+calendarEventSchema.plugin(tenantScoped);
 export const CalendarEvent = mongoose.model<ICalendarEventDocument>('CalendarEvent', calendarEventSchema);
 
 export interface IMediaDeliveryDocument extends Document {
@@ -120,5 +125,6 @@ const mediaDeliverySchema = new Schema<IMediaDeliveryDocument>(
   { timestamps: true }
 );
 
+mediaDeliverySchema.plugin(tenantScoped);
 export const MediaDelivery = mongoose.model<IMediaDeliveryDocument>('MediaDelivery', mediaDeliverySchema);
 

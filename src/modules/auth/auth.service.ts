@@ -5,79 +5,33 @@ import { AppError } from '../../utils/apiError';
 import { sendOtpEmail } from '../../config/mailer';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { signInState, SIGN_IN_REFUSED, issuedBeforePasswordChange } from './account.status';
+import { accountToSignIn, primaryAccount, startSession } from './auth.accounts';
+import { DEFAULT_COMPANY, runAsPlatform, runForCompany } from '../tenant/context';
+import { assertEmailFree, syncPassword } from '../tenant/membership';
+import { companyOfRequest } from '../tenant/companies';
 
 const hashOtp = (code: string) => createHash('sha256').update(code).digest('hex');
 const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-
-const PORTAL_ALLOWED_ROLES: Record<string, string[]> = {
-  admin: ['Admin'],
-  agent: ['Agent', 'Admin', 'Sign company'],
-  assistant: ['Assistant', 'Admin', 'Sign company'],
-  teamlead: ['Team Lead', 'Admin', 'Sign company'],
-  sign_company: ['Sign company', 'Office Manager', 'Team Lead'],
-  installer: ['Installer', 'Photographer'],
-  warehouse: ['Warehouse manager', 'Agent', 'Assistant', 'Team Lead', 'Office Manager'],
-};
-
-const PUBLIC_SIGNUP_ROLES = ['Agent', 'Sign company'] as const;
 
 export class AuthService {
   static async login(email: string, candidatePass: string, portal?: string) {
     if (!email || !candidatePass) {
       throw new AppError('Email and password are required.', 400);
     }
-    const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+password');
-    if (!user) {
-      throw new AppError('Invalid email or password.', 401);
-    }
-
-    if (user.isLocked()) {
-      const waitMinutes = Math.ceil(((user.lockUntil?.getTime() || 0) - Date.now()) / (1000 * 60));
-      throw new AppError(`Account is temporarily locked due to failed attempts. Try again in ${waitMinutes} minute(s).`, 429);
-    }
-
-    if (user.status === 'blocked') {
-      throw new AppError('Account is suspended. Please contact administrator.', 403);
-    }
-
-    const isMatch = await user.comparePassword(candidatePass);
-    if (!isMatch) {
-      user.failedLoginAttempts += 1;
-      if (user.failedLoginAttempts >= 5) {
-        user.lockUntil = new Date(Date.now() + 15 * 60 * 1000); // 15 min lock
-      }
-      await user.save();
-      throw new AppError('Invalid email or password.', 401);
-    }
-
-    if (portal && PORTAL_ALLOWED_ROLES[portal] && !PORTAL_ALLOWED_ROLES[portal].includes(user.role)) {
-      throw new AppError(
-        `Access denied: '${user.role}' accounts are not authorized to sign in to this portal.`,
-        403
-      );
-    }
-
-    user.failedLoginAttempts = 0;
-    user.lockUntil = undefined;
-    const accessToken = user.generateAccessToken();
-    const refreshToken = user.generateRefreshToken();
-    user.refreshToken = refreshToken;
-    await user.save();
-
-    const sanitized = user.toObject();
-    delete sanitized.password;
-    delete sanitized.refreshToken;
-
-    return { user: sanitized, accessToken, refreshToken };
+    return startSession(await accountToSignIn(email, candidatePass, portal));
   }
 
   static async refreshToken(incomingToken: string) {
     if (!incomingToken) throw new AppError('Refresh token required.', 401);
     try {
-      const decoded = jwt.verify(incomingToken, config.jwt.refreshSecret) as { id: string };
-      const user = await User.findById(decoded.id);
+      const decoded = jwt.verify(incomingToken, config.jwt.refreshSecret) as { id: string; iat?: number };
+      const user = await runAsPlatform(() => User.findById(decoded.id));
       if (!user) throw new AppError('User not found.', 401);
-      if (user.status === 'blocked') throw new AppError('Account is suspended.', 403);
+      if (issuedBeforePasswordChange(user, decoded.iat)) throw new AppError('Your password changed. Please sign in again.', 401);
+      const state = signInState(user.status);
+      if (state !== 'active') throw new AppError(SIGN_IN_REFUSED[state], 403);
+      await companyOfRequest(user); // refuses a company that has been switched off
       const accessToken = user.generateAccessToken();
       return { accessToken };
     } catch (err) {
@@ -90,7 +44,7 @@ export class AuthService {
     if (!email || !email.trim()) {
       throw new AppError('Email is required.', 400);
     }
-    const user = await User.findOne({ email: email.toLowerCase().trim() });
+    const user = await primaryAccount(email);
     if (!user) {
       return { message: 'If that email exists, an OTP code has been sent.' };
     }
@@ -98,7 +52,7 @@ export class AuthService {
     user.otp = hashOtp(otpCode); // only the hash is stored
     user.otpExpiry = new Date(Date.now() + 30 * 60 * 1000); // 30 mins
     user.otpAttempts = 0;
-    await user.save();
+    await runAsPlatform(() => user.save());
 
     const sent = await sendOtpEmail(user.email, otpCode);
     if (!sent && config.env !== 'production') {
@@ -108,7 +62,7 @@ export class AuthService {
   }
 
   static async verifyOtp(email: string, otpCode: string) {
-    const user = await User.findOne({ email: email.toLowerCase() }).select('+otp +otpExpiry +otpAttempts');
+    const user = await primaryAccount(String(email || ''), '+otp +otpExpiry +otpAttempts');
     if (!user || !user.otp || !user.otpExpiry) {
       throw new AppError('Invalid or expired OTP request.', 400);
     }
@@ -127,11 +81,11 @@ export class AuthService {
         user.lockUntil = new Date(Date.now() + 30 * 60 * 1000); // 30 min lock
         user.otp = undefined;
       }
-      await user.save();
+      await runAsPlatform(() => user.save());
       throw new AppError('Incorrect OTP code.', 400);
     }
 
-    const resetToken = jwt.sign({ id: user._id, email: user.email }, config.jwt.secret, { expiresIn: '15m' });
+    const resetToken = jwt.sign({ id: user._id, email: user.email, purpose: 'reset' }, config.jwt.secret, { expiresIn: '15m' });
     return { resetToken, message: 'OTP verified successfully.' };
   }
 
@@ -143,11 +97,13 @@ export class AuthService {
     let decoded: any;
     try {
       decoded = jwt.verify(resetToken, config.jwt.secret);
+      // Session tokens are signed with the same secret: only the one from the email code may set a password.
+      if (decoded.purpose !== 'reset') throw new Error('not a reset token');
     } catch {
       throw new AppError('Invalid or expired password reset session.', 401);
     }
 
-    const user = await User.findById(decoded.id);
+    const user = await runAsPlatform(() => User.findById(decoded.id));
     if (!user) throw new AppError('User not found.', 404);
 
     user.password = newPass;
@@ -155,7 +111,8 @@ export class AuthService {
     user.otp = undefined;
     user.otpExpiry = undefined;
     user.otpAttempts = 0;
-    await user.save();
+    await runAsPlatform(() => user.save());
+    await syncPassword(user); // the email code proves who owns the login: every company's account gets it
 
     return { message: 'Password has been reset successfully. You can now sign in.' };
   }
@@ -164,48 +121,46 @@ export class AuthService {
     if (!payload.name?.trim() || !payload.email?.trim() || !payload.password || payload.password.length < 8) {
       throw new AppError('Name, valid email, and password (at least 8 characters) are required.', 400);
     }
-    const exists = await User.findOne({ email: payload.email.toLowerCase().trim() });
-    if (exists) throw new AppError('An account with this email already exists.', 409);
+    await assertEmailFree(payload.email);
 
-    const safeRole = PUBLIC_SIGNUP_ROLES.includes(payload.role) ? payload.role : 'Agent';
+    // The public form is the first company's, whatever session the browser may still hold.
+    const user = await runForCompany(DEFAULT_COMPANY, async () => {
+      const created = await User.create({
+        name: payload.name.trim(),
+        email: payload.email.toLowerCase().trim(),
+        password: payload.password,
+        // Never taken from the request: staff accounts are only created by staff.
+        role: 'Agent',
+        status: 'pending_approval',
+        company: payload.company || 'Instapost',
+        phone: payload.phone || '',
+        howDidYouHear: String(payload.howDidYouHear || '').trim().slice(0, 200),
+      });
 
-    const user = await User.create({
-      name: payload.name.trim(),
-      email: payload.email.toLowerCase().trim(),
-      password: payload.password,
-      role: safeRole,
-      company: payload.company || 'Instapost',
-      phone: payload.phone || '',
-      howDidYouHear: String(payload.howDidYouHear || '').trim().slice(0, 200),
-    });
-
-    const accessToken = user.generateAccessToken();
-    const refreshToken = user.generateRefreshToken();
-    user.refreshToken = refreshToken;
-    await user.save();
-
-    const { NotificationService } = await import('../notification/notification.service');
-    await NotificationService.safeNotify({
-      recipientRole: 'Sign company', // Admin also reads Sign company notifications; both can approve sign-ups
-      title: `New User Registered: ${user.name}`,
-      message: `${user.email} (${user.role}) created an account.`,
-      type: 'approval',
-      referenceId: user._id.toString(),
-      createdBy: user.name,
+      const { NotificationService } = await import('../notification/notification.service');
+      await NotificationService.safeNotify({
+        recipientRole: 'Sign company', // Admin also reads Sign company notifications; both can approve sign-ups
+        title: `New User Registered: ${created.name}`,
+        message: `${created.email} (${created.role}) created an account.`,
+        type: 'approval',
+        referenceId: created._id.toString(),
+        createdBy: created.name,
+      });
+      return created;
     });
 
     const sanitized = user.toObject();
     delete sanitized.password;
     delete sanitized.refreshToken;
 
-    return { user: sanitized, accessToken, refreshToken };
+    return { user: sanitized };
   }
 
   static async changePassword(userId: string, currentPassword: string, newPassword: string) {
     if (!currentPassword || !newPassword || newPassword.length < 8) {
       throw new AppError('Current password and a new password of at least 8 characters are required.', 400);
     }
-    const user = await User.findById(userId).select('+password');
+    const user = await runAsPlatform(() => User.findById(userId).select('+password'));
     if (!user) throw new AppError('User not found.', 404);
 
     const isMatch = await user.comparePassword(currentPassword);
@@ -214,9 +169,11 @@ export class AuthService {
     }
 
     if (user.mustChangePassword && currentPassword === newPassword) throw new AppError('Choose a password different from the temporary one.', 400);
+    const previousHash = user.password;
     user.password = newPassword;
     user.mustChangePassword = false;
-    await user.save();
+    await runAsPlatform(() => user.save());
+    await syncPassword(user, previousHash);
     return { message: 'Password updated successfully.' };
   }
 

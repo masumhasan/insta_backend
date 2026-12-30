@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/testPackages.ts
 // Creates one throwaway package per tab (media / open_house / for_sale) as an Admin through the real app,
 // checks they come back in the right category with their linked services, then deletes them.
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import http from 'http';
 import mongoose from 'mongoose';

@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/testPagingCatalog.ts
 // Starts the real app and checks opt-in paging of coupons, discounts, media delivery and reviews.
 // GET requests only, against the database in backend/.env: nothing is written.
+import '../modules/tenant/script';
 import http from 'http';
 import assert from 'assert';
 import mongoose from 'mongoose';

@@ -1,4 +1,7 @@
 import { Lead, LEAD_TYPES } from './lead.model';
+import { assertEmailFree } from '../tenant/membership';
+import { currentCompany, runForCompany } from '../tenant/context';
+import { createSignCompany } from '../tenant/company.service';
 import { User } from '../auth/user.model';
 import { UserService } from '../user/user.service';
 import { AppError } from '../../utils/apiError';
@@ -29,7 +32,7 @@ async function clean(body: any, partial: boolean, actor?: any, selfId?: string) 
   else if (out.type && !['Agent', 'Office'].includes(out.type)) throw new AppError('Type must be Agent or Office.', 400);
   if (out.email) {
     out.email = out.email.toLowerCase();
-    if (await User.exists({ email: out.email })) throw new AppError('An account with this email already exists.', 409);
+    await assertEmailFree(String(out.email));
     const dup = await Lead.findOne({ email: out.email, status: 'open', ...inScope(actor), ...(selfId ? { _id: { $ne: selfId } } : {}) }).select('_id').lean();
     if (dup) throw new AppError('A lead with this email already exists.', 409);
   }
@@ -105,16 +108,24 @@ export class LeadService {
     if (!lead) throw new AppError('Lead not found.', 404);
     if (!lead.email) throw new AppError('Add the lead\'s email before converting. It becomes the login.', 400);
 
-    const isAdminLead = lead.scope === 'admin';
-    const created: any = await UserService.createUser(
-      isAdminLead
-        ? { name: lead.name, email: lead.email, phone: lead.phone, company: lead.company, role: 'Sign company' }
-        : { name: lead.name, email: lead.email, phone: lead.phone, brokerage: lead.type === 'Agent' ? lead.company : '', role: lead.type === 'Office' ? 'Team Lead' : 'Agent' },
-      actor
-    );
-    await User.updateOne(
-      { _id: created.id },
-      { $set: { activityNotes: lead.notes || [], crm: { ...(lead.crm || {}), contactType: 'Client', leadSource: lead.leadSource, lastContactDate: lead.lastContactDate, nextContactDate: lead.nextContactDate, contactNote: lead.contactNote, notes: lead.notes || [] } } }
+    // An Admin lead is a new sign company with its own data, never a login inside an existing one.
+    let companyId = currentCompany();
+    let created: any;
+    if (lead.scope === 'admin') {
+      const company = await createSignCompany({ name: lead.company || lead.name, contactName: lead.name, email: lead.email, phone: lead.phone }, actor?.name);
+      companyId = company.id;
+      created = { ...company.owner, fullName: company.owner.name, role: 'Sign company', company: company.name, temporaryPassword: company.temporaryPassword };
+    } else {
+      created = await UserService.createUser(
+        { name: lead.name, email: lead.email, phone: lead.phone, brokerage: lead.type === 'Agent' ? lead.company : '', role: lead.type === 'Office' ? 'Team Lead' : 'Agent' },
+        actor
+      );
+    }
+    await runForCompany(companyId, () =>
+      User.updateOne(
+        { _id: created.id },
+        { $set: { activityNotes: lead.notes || [], crm: { ...(lead.crm || {}), contactType: 'Client', leadSource: lead.leadSource, lastContactDate: lead.lastContactDate, nextContactDate: lead.nextContactDate, contactNote: lead.contactNote, notes: lead.notes || [] } } }
+      )
     );
     lead.status = 'converted';
     lead.convertedUserId = String(created.id);

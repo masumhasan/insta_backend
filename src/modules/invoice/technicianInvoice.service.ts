@@ -5,6 +5,7 @@ import { formatUsDate, usDatesInText } from '../../utils/formatUsDate';
 import { buildInvoicePdfBuffer, type IPdfLine } from './invoice.pdf';
 import { refreshPendingPayouts } from './technicianPayout.service';
 import { pageMeta, pageParams } from '../../utils/paginate';
+import { brandName } from '../tenant/brand';
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
@@ -238,7 +239,7 @@ export class TechnicianInvoiceService {
 
     return {
       filename: `${doc.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '')}.pdf`,
-      buffer: buildInvoicePdfBuffer(`Technician Payout ${doc.invoiceNumber}`, lines),
+      buffer: buildInvoicePdfBuffer(`Technician Payout ${doc.invoiceNumber}`, lines, await brandName()),
     };
   }
 }

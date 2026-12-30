@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import fs from 'fs';
 import path from 'path';
 import { connectDatabase, disconnectDatabase } from '../config/database';

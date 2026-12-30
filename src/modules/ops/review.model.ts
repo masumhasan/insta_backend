@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema, Types } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export const REVIEWER_TYPES = ['agent', 'sign_company', 'office'] as const;
 
@@ -42,4 +43,5 @@ const reviewSchema = new Schema<IReviewDocument>(
   { timestamps: true }
 );
 
+reviewSchema.plugin(tenantScoped);
 export const Review = mongoose.model<IReviewDocument>('Review', reviewSchema);

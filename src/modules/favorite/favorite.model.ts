@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export interface IFavoriteDocument extends Document {
   /** Owning agent/office — assistants save and use their parent agent's favorites. */
@@ -25,4 +26,5 @@ const favoriteSchema = new Schema<IFavoriteDocument>(
   { timestamps: true }
 );
 
+favoriteSchema.plugin(tenantScoped);
 export const Favorite = mongoose.model<IFavoriteDocument>('Favorite', favoriteSchema);

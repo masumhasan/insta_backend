@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export interface IInventoryHistoryEntry {
   id: string;
@@ -157,7 +158,7 @@ const inventorySchema = new Schema<IInventoryDocument>(
     renewalCharge: { type: Number, default: 0, min: 0 },
     renewalStartDays: { type: Number, default: 0, min: 0 },
     renewalPeriodDays: { type: Number, default: 0, min: 0 },
-    itemId: { type: String, index: true, sparse: true, unique: true },
+    itemId: { type: String },
     ownerType: { type: String, enum: ['Agent', 'Office', 'Sign company'], default: 'Sign company' },
     ownerId: { type: String, default: '', index: true },
     postType: { type: String, default: '' },
@@ -193,4 +194,6 @@ const inventorySchema = new Schema<IInventoryDocument>(
   { timestamps: true }
 );
 
+inventorySchema.index({ itemId: 1, signCompanyId: 1 }, { unique: true, partialFilterExpression: { itemId: { $type: 'string' } } });
+inventorySchema.plugin(tenantScoped);
 export const Inventory = mongoose.model<IInventoryDocument>('Inventory', inventorySchema);

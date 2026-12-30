@@ -7,6 +7,7 @@ import { notFoundHandler } from './middlewares/notFoundHandler';
 import { errorHandler } from './middlewares/errorHandler';
 import { optionalAuthenticate, enforcePasswordChange } from './middlewares/auth.middleware';
 import { connectDatabase } from './config/database';
+import { tenantContext } from './modules/tenant/context';
 import mongoose from 'mongoose';
 import { authRoutes } from './modules/auth/auth.routes';
 import { adminRoutes } from './modules/admin/admin.routes';
@@ -35,7 +36,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-reset-token'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-reset-token', 'X-Sign-Company'],
   })
 );
 app.use(
@@ -49,6 +50,8 @@ app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 app.use(cookieParser());
 app.use(morgan('dev'));
+// After the body parsers (their stream callbacks would lose it), before anything that reads the database.
+app.use(tenantContext);
 app.use(optionalAuthenticate);
 app.use(enforcePasswordChange);
 

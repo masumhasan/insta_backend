@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import { connectDatabase, disconnectDatabase } from '../config/database';
 import { Inventory } from '../modules/inventory/inventory.model';
 

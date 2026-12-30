@@ -1,5 +1,6 @@
 // Run: npx ts-node src/scripts/testRemovalCancel.ts
 // Cancelling or deleting a removal puts its install back to Installed (unless another removal is still open). Throwaway "#RC-" orders, removed at the end.
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { connectDatabase } from '../config/database';

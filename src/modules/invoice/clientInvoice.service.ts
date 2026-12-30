@@ -7,7 +7,7 @@ import { formatUsDate, usDatesInText } from '../../utils/formatUsDate';
 import { buildClientInvoicePdf } from './clientInvoice.pdf';
 import { loadBillTo, loadInvoiceCompany, loadInvoiceOptions } from './invoice.company';
 import { AppSetting } from '../ops/ops.model';
-import { Counter, nextSequence } from '../inventory/counter.model';
+import { nextSequence, raiseSequence } from '../inventory/counter.model';
 import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
 import { invoiceBalance, parseRecordPayment } from './clientInvoice.payments';
 import { invoiceBreakdown, ordersForInvoices } from './clientInvoice.lines';
@@ -63,7 +63,7 @@ const nextInvoiceNo = async () => {
   ]);
   // Settings > Invoicing > Invoice start number: the next hand-made invoice is numbered from it (never below an existing number).
   const start = Number((((await AppSetting.findOne({ key: 'invoicing_settings' }).lean()) as any)?.value || {}).invoiceStartNumber) || 0;
-  await Counter.updateOne({ _id: 'client-invoice' }, { $max: { seq: Math.max(7510, top?.max || 0, start - 1) } }, { upsert: true });
+  await raiseSequence('client-invoice', Math.max(7510, top?.max || 0, start - 1));
   return `INV-${await nextSequence('client-invoice')}`;
 };
 

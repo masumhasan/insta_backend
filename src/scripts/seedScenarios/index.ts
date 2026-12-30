@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/seedScenarios/index.ts            (adds sample data for every scenario; safe to repeat)
 //      npx ts-node src/scripts/seedScenarios/index.ts --remove   (takes all of it out again)
 // Writes to the database in backend/.env. It never creates users: it reuses the existing accounts.
+import '../../modules/tenant/script';
 import mongoose from 'mongoose';
 import { config } from '../../config/env';
 import { Order } from '../../modules/order/order.model';

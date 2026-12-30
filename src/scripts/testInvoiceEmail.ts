@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/testInvoiceEmail.ts
 // Part 1 is offline: invoice days, due dates and reminder timing. Part 2 uses throwaway "guardtest" records in the real database and sends
 // two real emails to the invoice mailbox itself (plus-addressed), then removes everything. It is skipped when the mailbox is not set.
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { config } from '../config/env';

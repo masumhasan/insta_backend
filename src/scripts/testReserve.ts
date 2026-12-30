@@ -3,6 +3,7 @@
  * orders for it, then removes them again. No payment, no email:
  *   npx ts-node src/scripts/testReserve.ts
  */
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { connectDatabase } from '../config/database';
 import { User } from '../modules/auth/user.model';

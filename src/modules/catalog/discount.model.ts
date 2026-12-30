@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 /**
  * A standing discount for some agents or offices on one kind of service (Items & Pricing > Discounts).
@@ -40,4 +41,5 @@ const discountRuleSchema = new Schema<IDiscountRuleDocument>(
   { timestamps: true }
 );
 
+discountRuleSchema.plugin(tenantScoped);
 export const DiscountRule = mongoose.model<IDiscountRuleDocument>('DiscountRule', discountRuleSchema);

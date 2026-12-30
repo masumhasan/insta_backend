@@ -8,6 +8,8 @@ import { buildScopeClause, isOrderVisibleToUser } from '../order/order.service';
 import { isFieldUser } from '../order/order.workflow';
 import { slicePage } from '../../utils/paginate';
 import { inventoryDetailsFor, processQueueItem, reverseDecision } from './return.decision';
+import { brandName, isFirstCompany } from '../tenant/brand';
+import { SIGN_COMPANY_MARKER } from './inventory.ownerName';
 
 /** Where a returned item must go: its Home BIN when usable (a New Item has none yet), else the warehouse's repair or damaged area. */
 const expectedBinCode = (r: any, d: any) => (r.condition === 'repair' ? 'REPAIR' : ['damaged', 'scrap'].includes(r.condition) ? 'DAMAGED' : r.queueType === 'new_item' && r.status === 'Pending Review' ? '' : d.homeBin || '');
@@ -81,6 +83,8 @@ export class InventoryReturnService {
 
     const records = await ReturnRecord.find(filter).sort({ createdAt: -1 }).lean();
     const detailsOf = await inventoryDetailsFor(records);
+    // 'Instapost LLC' is the stored marker for the sign company's own stock; other companies see their own name.
+    const house = isFirstCompany() ? SIGN_COMPANY_MARKER : await brandName();
     const mapped = records.map((r: any) => ({
       id: r._id.toString(),
       _id: r._id.toString(),
@@ -93,7 +97,7 @@ export class InventoryReturnService {
       condition: r.condition,
       queueType: r.queueType,
       status: r.status,
-      agent: r.agent || 'Instapost LLC',
+      agent: !r.agent || r.agent === SIGN_COMPANY_MARKER ? house : r.agent,
       office: r.office || 'Main Office',
       recoveredFrom: r.recoveredFrom || r.orderId || 'Field Pickup',
       recoveredBy: r.recoveredBy || 'Field Technician',

@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import { connectDatabase, disconnectDatabase } from '../config/database';
 import { Warehouse } from '../modules/catalog/warehouse.model';
 import { Material } from '../modules/catalog/material.model';

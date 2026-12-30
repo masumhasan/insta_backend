@@ -11,7 +11,9 @@ import { applyStaffProfileFields } from './user.profile';
 import { applyLinks, linkedAgentIds } from './user.links';
 import { customerStats, statsOf } from './user.stats';
 import { notifyMentions, extractMentions } from '../notification/mentions';
+import { accountsOf } from '../tenant/membership';
 import { matchesCrm, parseCrmFilter } from './user.crmFilter';
+import { isFirstCompany } from '../tenant/brand';
 
 const SEARCH_FIELDS = ['name', 'email', 'phone', 'company', 'office', 'brokerage', 'crm.brokerage'];
 
@@ -111,7 +113,7 @@ export class UserService {
       imageUrl: u.imageUrl || u.image || '',
       publicId: u.publicId || '',
       image: u.imageUrl || u.image || '',
-      company: u.company || 'Instapost',
+      company: u.company || (isFirstCompany() ? 'Instapost' : ''),
       office: officeNames.get(String(u.officeId || '')) || u.office || '',
       officeId: u.officeId || '',
       payer: u.payer || '',
@@ -200,6 +202,10 @@ export class UserService {
     if (existing) {
       throw new AppError('A user with this email already exists.', 409);
     }
+    // The person may already have this login at another sign company: they add this one themselves.
+    if ((await accountsOf(resolvedEmail)).length) {
+      throw new AppError('This email already has an account with another sign company. Ask them to sign in and choose your company.', 409);
+    }
 
     const rawRole = String(payload.role || 'Agent').trim().toLowerCase();
     const canonicalRole = USER_ROLES.find((r) => r.toLowerCase() === rawRole) || 'Agent';
@@ -227,7 +233,7 @@ export class UserService {
       role: canonicalRole,
       phone: payload.phone || '',
       address: payload.address || '',
-      company: payload.company || 'Instapost',
+      company: payload.company || (isFirstCompany() ? 'Instapost' : ''),
       office: officeLink.office || payload.office || '',
       officeId: officeLink.officeId || '',
       brokerage: brokerageLink.brokerage || payload.brokerage || '',
@@ -379,10 +385,12 @@ export class UserService {
 
   static async approveUser(
     id: string,
-    payload: { approved: boolean; paymentMethodPreference?: 'credit_card' | 'invoice_later'; reason?: string }
+    payload: { approved: boolean; paymentMethodPreference?: 'credit_card' | 'invoice_later'; reason?: string },
+    actor: any
   ) {
     const user = await User.findById(id);
     if (!user) throw new AppError('User not found.', 404);
+    assertCanManage(actor, user.role, user.parentAgentId, 'approve'); // only an Admin may touch an Admin
 
     user.status = payload.approved ? 'active' : 'rejected';
     // The Approve dialog used to send "Credit Card" / "Invoice Later"; stored values are credit_card / invoice_later.

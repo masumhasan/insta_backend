@@ -43,13 +43,13 @@ async function moveMoney(order: any, refundCents: number, feeCents: number, by: 
   const pay = order.payment || {};
   const base = { fee: feeCents / 100 };
   if (pay.intentId) {
-    const stripe = getStripe();
+    const stripe = await getStripe();
     const intent: any = await stripe.paymentIntents.retrieve(String(pay.intentId), { expand: ['latest_charge'] });
     const left = Math.max(0, (Number(intent.amount_received) || 0) - (Number(intent.latest_charge?.amount_refunded) || 0));
     const amount = Math.min(left, refundCents);
     if (amount > 0) {
       await stripe.refunds.create(
-        { payment_intent: String(pay.intentId), amount, metadata: { orderNumber: String(order.orderNumber), cancelledBy: by } },
+        { payment_intent: String(pay.intentId), amount, metadata: { orderNumber: String(order.orderNumber), cancelledBy: by }, ...(order.platformFeeCents ? { refund_application_fee: true } : {}) },
         { idempotencyKey: `order-${order._id}-cancel-refund-${feeCents}` }
       );
     }

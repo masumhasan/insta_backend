@@ -4,6 +4,7 @@ import { AppError } from '../../utils/apiError';
 import { assertCanManage, isSelf } from './user.policy';
 import { linkedAgentIds } from './user.links';
 import { sendTempPasswordEmail } from '../../config/mailer';
+import { assertOwnLogin } from '../tenant/membership';
 
 /**
  * A manager sets a new password for someone they may manage (user.policy.ts). With no `password` a temporary one is
@@ -16,6 +17,7 @@ export async function resetUserPassword(id: string, password: string | undefined
   assertCanManage(actor, user.role, linkedAgentIds(user), 'reset the password of');
   const chosen = String(password || '').trim();
   if (chosen && chosen.length < 8) throw new AppError('Password must be at least 8 characters long.', 400);
+  await assertOwnLogin(user, 'password');
   const next = chosen || randomBytes(9).toString('base64url');
   user.password = next;
   user.mustChangePassword = true;
@@ -35,6 +37,7 @@ export async function sendUserReset(id: string, actor: any, viaAdminRoute = fals
   if (isSelf(actor, id)) throw new AppError('Use Settings > Password to change your own password.', 400);
   if (viaAdminRoute && user.role !== 'Admin') throw new AppError('Admin user not found.', 404);
   if (!viaAdminRoute) assertCanManage(actor, user.role, linkedAgentIds(user), 'reset the password of');
+  await assertOwnLogin(user, 'password');
   const next = randomBytes(9).toString('base64url');
   user.password = next;
   user.mustChangePassword = true;

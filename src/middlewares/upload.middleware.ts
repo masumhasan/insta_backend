@@ -1,4 +1,5 @@
 import multer from 'multer';
+import { keepContext } from '../modules/tenant/context';
 import { AppError } from '../utils/apiError';
 
 const ALLOWED_IMAGE_MIMES = new Set([
@@ -16,7 +17,7 @@ const ALLOWED_DESIGN_MIMES = new Set([
   'application/postscript',
 ]);
 
-export const uploadImage = multer({
+const imageUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 25 * 1024 * 1024, // 25MB hard cap; portals shrink photos in the browser first (Vercel bodies are capped near 4.5MB)
@@ -31,7 +32,7 @@ export const uploadImage = multer({
   },
 });
 
-export const uploadDesignFile = multer({
+const designUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 20 * 1024 * 1024, // 20MB max for print/design assets
@@ -46,3 +47,6 @@ export const uploadDesignFile = multer({
   },
 });
 
+// keepContext: multer finishes on a stream event, where the request's sign company would be lost.
+export const uploadImage = { any: () => keepContext(imageUpload.any()) };
+export const uploadDesignFile = { any: () => keepContext(designUpload.any()) };

@@ -2,6 +2,7 @@
 // Walks the automatic stock cycle (inventory.cycle.ts) on throwaway "guardtest" records and removes them at the end:
 // install takes stock out, a sign change swaps a piece, a removal brings it back (damaged goes to the Returns queue),
 // and a return logged for an already-recycled item does not add it twice.
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { connectDatabase } from '../config/database';

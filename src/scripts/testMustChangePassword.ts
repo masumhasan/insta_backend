@@ -1,5 +1,6 @@
 // Run: npx ts-node src/scripts/testMustChangePassword.ts
 // Real database (backend/.env). Creates one "guardtest+pw" user, walks the forced password change, then deletes it.
+import '../modules/tenant/script';
 import http from 'http';
 import mongoose from 'mongoose';
 import app from '../app';

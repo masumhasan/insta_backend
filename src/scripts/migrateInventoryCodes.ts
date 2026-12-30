@@ -10,6 +10,7 @@
 //   - units are renumbered <itemId>-NN keeping their number (PST-0042-001 -> PST-0042-01, SC-0001-U1 -> SC-0001-01);
 //     the old unit code and old generated barcode stay scannable through `legacyCodes`.
 // Safe to run again: items already in the new format are left alone.
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { config } from '../config/env';
 import { Inventory } from '../modules/inventory/inventory.model';

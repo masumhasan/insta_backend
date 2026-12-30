@@ -1,6 +1,7 @@
 // One-off: npx ts-node src/scripts/backfillCompletedAt.ts
 // Stamps completedAt (= last update) on orders that reached Installed / Removed / Completed before completedAt existed,
 // so the Completed Date column and the completed-date sort agree. Safe to run twice.
+import '../modules/tenant/script';
 import { connectDatabase, disconnectDatabase } from '../config/database';
 import { Order } from '../modules/order/order.model';
 import { completedAtOf } from '../modules/order/order.dates';

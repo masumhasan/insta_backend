@@ -6,6 +6,7 @@ import { AppError } from '../../utils/apiError';
 import { formatUsDate } from '../../utils/formatUsDate';
 import { extractImageFields, cleanupReplacedAsset } from '../../utils/imageGuard';
 import { CloudinaryService } from '../../utils/cloudinary.service';
+import { assertEmailFree, assertOwnLogin } from '../tenant/membership';
 
 export interface IGetAdminsQuery {
   page?: string | number;
@@ -91,10 +92,7 @@ export class AdminService {
       throw new AppError('Name, email and password are required.', 400);
     }
     if (String(payload.password).length < 8) throw new AppError('Password must be at least 8 characters long.', 400);
-    const existing = await User.findOne({ email: payload.email.toLowerCase() });
-    if (existing) {
-      throw new AppError('An account with this email already exists.', 409);
-    }
+    await assertEmailFree(payload.email);
 
     const user = await User.create({
       name,
@@ -127,7 +125,8 @@ export class AdminService {
     if (payload.fullName) user.name = payload.fullName;
     if (payload.email && String(payload.email).toLowerCase().trim() !== user.email) {
       const email = String(payload.email).toLowerCase().trim();
-      if (await User.exists({ email, _id: { $ne: user._id } })) throw new AppError('An account with this email already exists.', 409);
+      await assertOwnLogin(user, 'email');
+      await assertEmailFree(email, user._id);
       user.email = email;
     }
     if (payload.phone !== undefined) user.phone = payload.phone;
@@ -136,6 +135,7 @@ export class AdminService {
     if (payload.permissions) user.permissions = sanitizePermissions(payload.permissions);
     if (payload.password) {
       if (String(payload.password).length < 8) throw new AppError('Password must be at least 8 characters long.', 400);
+      await assertOwnLogin(user, 'password');
       user.password = payload.password;
       user.mustChangePassword = true;
       user.refreshToken = undefined; // signs them out everywhere

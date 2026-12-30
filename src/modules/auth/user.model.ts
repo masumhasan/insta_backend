@@ -2,6 +2,8 @@ import mongoose, { Document, Schema, Model } from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { config } from '../../config/env';
+import { tenantScoped } from '../tenant/plugin';
+import { isFirstCompany } from '../tenant/brand';
 
 export const USER_ROLES = [
   'Admin',
@@ -21,6 +23,8 @@ export interface IUserDocument extends Document {
   name: string;
   email: string;
   password?: string;
+  /** Sessions started before this cannot renew themselves or switch company. */
+  passwordChangedAt?: Date;
   phone?: string;
   address?: string;
   role: UserRole;
@@ -99,6 +103,8 @@ export interface IUserDocument extends Document {
   otpAttempts: number;
   refreshToken?: string;
   joinDate: string;
+  /** Sign company this account belongs to; empty = the first one. Added by tenantScoped. */
+  signCompanyId?: string;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidate: string): Promise<boolean>;
@@ -110,12 +116,13 @@ export interface IUserDocument extends Document {
 const userSchema = new Schema<IUserDocument>(
   {
     name: { type: String, required: true, trim: true },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+    email: { type: String, required: true, lowercase: true, trim: true },
     password: { type: String, required: true, select: false },
+    passwordChangedAt: { type: Date },
     phone: { type: String, default: '' },
     address: { type: String, default: '' },
     role: { type: String, enum: USER_ROLES, default: 'Agent', index: true },
-    company: { type: String, default: 'Instapost' },
+    company: { type: String, default: () => (isFirstCompany() ? 'Instapost' : '') },
     office: { type: String, default: '' },
     officeId: { type: String, default: '', index: true },
     payer: { type: String, enum: ['office', 'agent', ''], default: '' },
@@ -187,6 +194,7 @@ const userSchema = new Schema<IUserDocument>(
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password') || !this.password) return next();
   this.password = await bcrypt.hash(this.password, 10);
+  if (!this.isNew) this.passwordChangedAt = new Date();
   next();
 });
 
@@ -213,4 +221,6 @@ userSchema.methods.generateRefreshToken = function (): string {
   });
 };
 
+userSchema.index({ email: 1, signCompanyId: 1 }, { unique: true });
+userSchema.plugin(tenantScoped, { selfAccess: true });
 export const User: Model<IUserDocument> = mongoose.model<IUserDocument>('User', userSchema);

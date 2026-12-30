@@ -1,5 +1,6 @@
 // Run: npx ts-node src/scripts/testInventoryRows.ts
 // Read-only: the inventory screens load only ROW_FIELDS, so a row built from them must equal the row built from the whole item.
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { connectDatabase } from '../config/database';

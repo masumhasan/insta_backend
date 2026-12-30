@@ -5,6 +5,7 @@
  *   npx ts-node src/scripts/moveWarehouse1ToMadison.ts          (do it)
  *   npx ts-node src/scripts/moveWarehouse1ToMadison.ts --dry    (only show what would change)
  */
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { config } from '../config/env';
 import { Inventory } from '../modules/inventory/inventory.model';

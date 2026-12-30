@@ -82,7 +82,8 @@ export async function runExtraChecks(call: Call, check: Check, who: Record<strin
 
   // @mentions: only personnel are notified, only the mentioned person sees it, with a link to the record.
   const installer: any = who['Installer'] ? await User.findById(who['Installer'].id).lean() : null;
-  const agentUser: any = who['Agent'] ? await User.findById(who['Agent'].id).lean() : null;
+  // The throwaway agent, so a real account sharing a first name with staff cannot change the result.
+  const agentUser: any = agentId ? await User.findById(agentId).lean() : null;
   if (agentId && installer && agentUser) {
     const text = `guardtest ping @${installer.name} and @${agentUser.name}`;
     await call({ who: 'Admin', method: 'POST', path: `/users/${agentId}/crm-notes`, body: { text, mentions: [String(installer._id), String(agentUser._id)] }, expect: 201 });

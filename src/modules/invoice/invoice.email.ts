@@ -8,6 +8,7 @@ import { AppSetting } from '../ops/ops.model';
 import { getReschedulePolicy } from '../order/order.reschedulePolicy';
 import { invoiceMailConfigured, sendInvoiceMail } from '../../config/mailer';
 import { formatUsDate } from '../../utils/formatUsDate';
+import { brandName } from '../tenant/brand';
 
 /**
  * Invoice Later emails, run by the daily cron (`GET /invoices/email/run`):
@@ -21,8 +22,8 @@ type State = { enabledAt: string; done: string[] };
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 const money = (n: number) => `$${(Number(n) || 0).toFixed(2)}`;
-const page = (title: string, body: string) =>
-  `<div style="font-family:Arial,sans-serif;padding:20px;color:#333"><h2 style="color:#0988dd">${esc(title)}</h2>${body}<p style="color:#888;font-size:12px">Instapost Sign Tracker. Reply to this email if you have a question about an invoice.</p></div>`;
+const page = (brand: string, title: string, body: string) =>
+  `<div style="font-family:Arial,sans-serif;padding:20px;color:#333"><h2 style="color:#0988dd">${esc(title)}</h2>${body}<p style="color:#888;font-size:12px">${esc(brand)} Sign Tracker. Reply to this email if you have a question about an invoice.</p></div>`;
 const table = (rows: { invoiceNo: string; address: string; type: string; due: string; balance: number }[]) =>
   `<table style="border-collapse:collapse;width:100%;font-size:14px"><tr style="text-align:left;background:#f0f7ff"><th style="padding:6px">Invoice</th><th>Job</th><th>Due</th><th style="text-align:right">Balance</th></tr>${rows
     .map((r) => `<tr><td style="padding:6px;border-top:1px solid #eee">${esc(r.invoiceNo)}</td><td style="border-top:1px solid #eee">${esc(r.type)}${r.address ? `, ${esc(r.address)}` : ''}</td><td style="border-top:1px solid #eee">${esc(r.due)}</td><td style="text-align:right;border-top:1px solid #eee">${money(r.balance)}</td></tr>`)
@@ -45,11 +46,13 @@ const saveState = (s: State) =>
 async function sendGroup(user: any, claimed: any[], single: boolean, now: Date) {
   const batches = single ? [claimed] : claimed.map((c) => [c]);
   let sent = 0;
+  const brand = await brandName();
   for (const batch of batches) {
     const ok = await sendInvoiceMail({
       to: user.email,
-      subject: single && batch.length > 1 ? `Your Instapost invoices (${batch.length})` : `Invoice ${batch[0].invoiceNo}`,
+      subject: single && batch.length > 1 ? `Your ${brand} invoices (${batch.length})` : `Invoice ${batch[0].invoiceNo}`,
       html: page(
+        brand,
         batch.length > 1 ? 'Your invoices' : `Invoice ${batch[0].invoiceNo}`,
         `<p>Hi ${esc(user.name)}, ${batch.length > 1 ? 'these invoices are' : 'this invoice is'} ready. The PDF is attached.</p>${table(batch.map(row))}<p><b>Total due: ${money(batch.reduce((n, i) => n + invoiceBalance(i).balanceDue, 0))}</b></p>`
       ),
@@ -103,7 +106,7 @@ export async function sendReminders(prefs: Awaited<ReturnType<typeof getInvoicin
     const ok = await sendInvoiceMail({
       to: inv.sentTo,
       subject: which === 'before' ? `Reminder: invoice ${inv.invoiceNo} is due ${formatUsDate(inv.dueOn)}` : `Overdue: invoice ${inv.invoiceNo} was due ${formatUsDate(inv.dueOn)}`,
-      html: page(which === 'before' ? 'Payment reminder' : 'Invoice overdue', `<p>${which === 'before' ? 'This invoice is not paid yet and is due soon.' : 'This invoice is past its due date and is still unpaid.'} The PDF is attached.</p>${table([row(inv)])}<p><b>Balance due: ${money(balance)}</b></p>`),
+      html: page(await brandName(), which === 'before' ? 'Payment reminder' : 'Invoice overdue', `<p>${which === 'before' ? 'This invoice is not paid yet and is due soon.' : 'This invoice is past its due date and is still unpaid.'} The PDF is attached.</p>${table([row(inv)])}<p><b>Balance due: ${money(balance)}</b></p>`),
       attachments: [await pdfOf(inv)],
     });
     if (ok) {

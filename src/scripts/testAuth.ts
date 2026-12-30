@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import http from 'http';
 import app from '../app';
 import { connectDatabase, disconnectDatabase } from '../config/database';

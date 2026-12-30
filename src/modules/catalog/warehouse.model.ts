@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { tenantScoped } from '../tenant/plugin';
 
 export interface IWarehouseDocument extends Document {
   name: string;
@@ -40,5 +41,6 @@ const warehouseSchema = new Schema<IWarehouseDocument>(
   { timestamps: true }
 );
 
+warehouseSchema.plugin(tenantScoped);
 export const Warehouse = mongoose.model<IWarehouseDocument>('Warehouse', warehouseSchema);
 

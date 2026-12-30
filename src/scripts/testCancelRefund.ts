@@ -3,6 +3,7 @@
  * fee (database in .env; deletes only what it creates and restores the customer's balance). No card is charged or refunded:
  *   npx ts-node src/scripts/testCancelRefund.ts
  */
+import '../modules/tenant/script';
 import mongoose from 'mongoose';
 import { config } from '../config/env';
 import { User } from '../modules/auth/user.model';

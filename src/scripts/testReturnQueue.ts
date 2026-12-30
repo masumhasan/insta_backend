@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/testReturnQueue.ts
 // Item & Review Queue decisions through the real app: send to repair, restore (once), decommission, new item linking and the
 // Admin-only reversal (stock back to exactly where it was, history kept). Uses throwaway "guardtest" records and removes them.
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import http from 'http';
 import mongoose from 'mongoose';

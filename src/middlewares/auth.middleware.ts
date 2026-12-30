@@ -3,11 +3,26 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config/env';
 import { AppError } from '../utils/apiError';
 import { User, IUserDocument } from '../modules/auth/user.model';
+import { signInState, SIGN_IN_REFUSED } from '../modules/auth/account.status';
+import { runAsPlatform, setRequestCompany } from '../modules/tenant/context';
+import { companyOfRequest } from '../modules/tenant/companies';
+
+/** A token names one account, whichever company it belongs to. */
+const accountById = (id: string) => runAsPlatform(() => User.findById(id));
+
+/** Points the rest of the request at the account's company (an Admin may choose one with X-Sign-Company). */
+const useCompanyOf = async (req: AuthRequest, user: IUserDocument) => {
+  const chosen = req.headers['x-sign-company'];
+  const companyId = await companyOfRequest(user, typeof chosen === 'string' ? chosen : undefined);
+  setRequestCompany(companyId, String(user._id));
+};
 
 export interface AuthRequest extends Request {
   user?: IUserDocument;
   /** Real Admin id when this request comes from an "act as a Sign Company" session. */
   impersonatedBy?: string;
+  /** When the session token was issued (seconds). */
+  tokenIssuedAt?: number;
 }
 
 export const authenticate = async (
@@ -31,28 +46,31 @@ export const authenticate = async (
       return next(new AppError('Authentication required. Please sign in.', 401));
     }
 
-    const decoded = jwt.verify(token, config.jwt.secret) as { id: string; imp?: string };
-    const user = await User.findById(decoded.id);
+    const decoded = jwt.verify(token, config.jwt.secret) as { id: string; imp?: string; iat?: number; purpose?: string };
+    if (decoded.purpose) return next(new AppError('Authentication required. Please sign in.', 401));
+    req.tokenIssuedAt = decoded.iat;
+    const user = await accountById(decoded.id);
 
     if (!user) {
       return next(new AppError('User belonging to this token no longer exists.', 401));
     }
 
-    if (user.status === 'blocked') {
-      return next(new AppError('Your account has been suspended. Please contact support.', 403));
-    }
+    const state = signInState(user.status);
+    if (state !== 'active') return next(new AppError(SIGN_IN_REFUSED[state], 403));
 
     if (decoded.imp) {
-      const admin = await User.findById(decoded.imp).select('role status');
+      const admin = await accountById(decoded.imp);
       if (!admin || admin.role !== 'Admin' || admin.status === 'blocked') {
         return next(new AppError('The acting session is no longer valid.', 401));
       }
       req.impersonatedBy = decoded.imp;
     }
 
+    await useCompanyOf(req, user);
     req.user = user;
     next();
   } catch (error: any) {
+    if (error instanceof AppError) return next(error);
     if (error.name === 'TokenExpiredError') {
       return next(new AppError('Session expired. Please sign in again.', 401));
     }
@@ -82,12 +100,13 @@ export const optionalAuthenticate = async (
         ? authHeader.split(' ')[1]
         : authHeader || req.cookies?.token || '';
     if (token) {
-      const decoded = jwt.verify(token, config.jwt.secret) as { id: string; imp?: string };
-      const user = await User.findById(decoded.id);
-      if (user && user.status !== 'blocked') {
+      const decoded = jwt.verify(token, config.jwt.secret) as { id: string; imp?: string; purpose?: string };
+      const user = await accountById(decoded.id);
+      if (user && !decoded.purpose && signInState(user.status) === 'active') {
+        await useCompanyOf(req, user);
         req.user = user;
         if (decoded.imp) {
-          const admin = await User.findById(decoded.imp).select('role status');
+          const admin = await accountById(decoded.imp);
           if (admin && admin.role === 'Admin' && admin.status !== 'blocked') req.impersonatedBy = decoded.imp;
         }
       }

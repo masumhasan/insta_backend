@@ -2,8 +2,10 @@ import { Order } from '../order/order.model';
 import { Inventory } from '../inventory/inventory.model';
 import { renewalsForOrder } from '../order/order.renewal';
 import { NotificationService } from '../notification/notification.service';
-import { getStripe, isStripeError } from './stripe.client';
+import { assertStripeConfigured, companyStripeAccount, getStripe, isStripeError } from './stripe.client';
+import { feeForRenewal } from '../tenant/platformFee';
 import { MAX_RENEWAL_ATTEMPTS, renewalAction, renewalIdempotencyKey } from './renewal.rules';
+import { brandName } from '../tenant/brand';
 
 /** A run that crashed while holding the order lock is treated as abandoned after this long (same as chargeOrder). */
 const LOCK_STALE_MS = 2 * 60 * 1000;
@@ -32,7 +34,7 @@ async function cardOnFile(order: any): Promise<{ customer: string; paymentMethod
   if (order.paymentStatus !== 'Paid') return { reason: `The order is ${order.paymentStatus || 'not paid'}, not paid by card.` };
   const intentId = String(order.payment?.intentId || '');
   if (!intentId) return { reason: 'No card payment is saved on this order.' };
-  const pi = await getStripe().paymentIntents.retrieve(intentId);
+  const pi = await (await getStripe()).paymentIntents.retrieve(intentId);
   const customer = typeof pi.customer === 'string' ? pi.customer : pi.customer?.id || '';
   const paymentMethod = typeof pi.payment_method === 'string' ? pi.payment_method : pi.payment_method?.id || '';
   return customer && paymentMethod ? { customer, paymentMethod } : { reason: 'The card used for this order is no longer saved.' };
@@ -70,9 +72,11 @@ async function chargeOne(order: any, r: any, number: number, card: Awaited<Retur
     return false;
   };
 
+  const fee = (await companyStripeAccount()) ? feeForRenewal(order, cents) : 0;
+
   let intent;
   try {
-    intent = await getStripe().paymentIntents.create(
+    intent = await (await getStripe()).paymentIntents.create(
       {
         amount: cents,
         currency: 'usd',
@@ -80,7 +84,8 @@ async function chargeOne(order: any, r: any, number: number, card: Awaited<Retur
         payment_method: card.paymentMethod,
         off_session: true,
         confirm: true,
-        description: `Instapost order ${order.orderNumber}: ${label}`,
+        ...(fee ? { application_fee_amount: fee } : {}),
+        description: `${await brandName()} order ${order.orderNumber}: ${label}`,
         metadata: { orderId, orderNumber: order.orderNumber, postId: r.postId, renewalNumber: String(number), kind: 'sign_post_renewal' },
       },
       { idempotencyKey: renewalIdempotencyKey(orderId, r.postId, number, attempts) }
@@ -148,7 +153,7 @@ async function processOrder(id: string, now: Date, sum: Record<string, number>) 
 
 /** Daily job: charges every renewal that has come due and was not charged yet. Safe to run more than once a day. */
 export async function runRenewals(now = new Date()) {
-  getStripe(); // 503 when Stripe is not configured
+  assertStripeConfigured();
   const sum = { checked: 0, charged: 0, failed: 0, notCharged: 0, review: 0, errors: 0 };
   const postIds = (await Inventory.find({ renewalCharge: { $gt: 0 } }).select('_id').lean()).map((p: any) => String(p._id));
   if (!postIds.length) return sum;

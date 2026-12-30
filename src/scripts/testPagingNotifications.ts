@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/testPagingNotifications.ts
 // Read-only check of GET /notifications paging against the database in backend/.env. It writes nothing: the HTTP
 // calls are made as non-staff users only (a staff GET creates due CRM reminders), staff are checked at service level.
+import '../modules/tenant/script';
 import http from 'http';
 import mongoose from 'mongoose';
 import app from '../app';

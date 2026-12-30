@@ -1,3 +1,4 @@
+import '../modules/tenant/script';
 import { connectDatabase, disconnectDatabase } from '../config/database';
 import { User } from '../modules/auth/user.model';
 import { config } from '../config/env';

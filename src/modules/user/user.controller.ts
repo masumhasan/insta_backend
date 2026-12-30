@@ -33,7 +33,7 @@ export const deleteUser = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const approveUser = asyncHandler(async (req: Request, res: Response) => {
-  const result = await UserService.approveUser(req.params.id as string, req.body);
+  const result = await UserService.approveUser(req.params.id as string, req.body, (req as any).user);
   return ApiResponse.success(res, 200, 'User approval updated successfully', result);
 });
 

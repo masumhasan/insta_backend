@@ -1,6 +1,7 @@
 // Run: npx ts-node src/scripts/testFieldFlow.ts
 // Walks the installer workflow through the real app: allowed status steps, pull-list scanning, Ready for Install,
 // and returns (scoping, review, stock). Uses throwaway records named "guardtest" and removes them at the end.
+import '../modules/tenant/script';
 import assert from 'node:assert/strict';
 import http from 'http';
 import mongoose from 'mongoose';

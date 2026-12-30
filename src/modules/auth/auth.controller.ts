@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
+import { portalAllows, portalRefusal, startSession } from './auth.accounts';
+import { accountAt, joinCompany, listCompaniesFor } from '../tenant/membership';
 import { ApiResponse } from '../../utils/apiResponse';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { config } from '../../config/env';
@@ -61,9 +63,26 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response) =>
 
 export const signUp = asyncHandler(async (req: Request, res: Response) => {
   const result = await AuthService.signUp(req.body);
+  return ApiResponse.success(res, 201, 'Account created. You can sign in once it has been approved.', result);
+});
+
+export const getCompanies = asyncHandler(async (req: Request, res: Response) => {
+  return ApiResponse.success(res, 200, 'Sign companies retrieved', await listCompaniesFor((req as any).user));
+});
+
+export const requestToJoin = asyncHandler(async (req: Request, res: Response) => {
+  const data = await joinCompany((req as any).user, String(req.params.id));
+  return ApiResponse.success(res, 201, `Your request was sent to ${data.name}.`, data);
+});
+
+export const switchCompany = asyncHandler(async (req: Request, res: Response) => {
+  const { companyId, portal } = req.body || {};
+  const account = await accountAt((req as any).user, String(companyId || ''), (req as any).tokenIssuedAt);
+  if (!portalAllows(portal, account.role)) throw portalRefusal(account.role);
+  const result = await startSession(account);
   res.cookie('refreshToken', result.refreshToken, COOKIE_OPTIONS);
   res.cookie('token', result.accessToken, ACCESS_COOKIE_OPTIONS);
-  return ApiResponse.success(res, 201, 'Account created successfully', result);
+  return ApiResponse.success(res, 200, 'Sign company changed', result);
 });
 
 export const getMe = asyncHandler(async (req: Request, res: Response) => {
