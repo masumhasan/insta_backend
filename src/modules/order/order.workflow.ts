@@ -1,5 +1,6 @@
 import { AppError } from '../../utils/apiError';
 import { fieldPhotos } from './order.photos';
+import { AFTER_PRINTING, printLeft } from './order.printJob';
 
 /**
  * Field workflow for installers and photographers.
@@ -73,9 +74,11 @@ export const READY_TO_INSTALL = 'Ready to Install';
 
 /** Why this order may not be dispatched yet ('' when it may). Only orders carrying `designApproval.required`. */
 export function designDispatchBlock(order: any): string {
+  const ref = order?.orderNumber ? `Order ${order.orderNumber}` : 'This order';
+  // A print order goes to a technician (delivery) only once everything is printed and inspected.
+  if (order?.type === 'Sign Printing' && printLeft(order)) return `${ref} is still printing. Finish its Print checklist before assigning a technician.`;
   const da = order?.designApproval;
   if (!da?.required || da.productionCompletedAt) return '';
-  const ref = order.orderNumber ? `Order ${order.orderNumber}` : 'This order';
   if (da.status === 'approved') return `${ref} is still In Production. Mark it Ready to Install before assigning an installer.`;
   if (da.status === 'changes_requested') {
     return `The customer asked for changes to the custom design on ${ref.toLowerCase()}. Upload a new proof and wait for approval before assigning an installer.`;
@@ -141,6 +144,13 @@ export function assertStaffStatusChange(order: any, payload: { status?: string; 
   const technician = String(payload.installerName ?? order.installerName ?? '').trim();
   if (/^scheduled/i.test(next) && next !== normalizeStatus(order.status) && !technician) {
     throw new AppError('Select a technician to schedule this order.', 400);
+  }
+  if (order.type === 'Sign Printing') {
+    const left = printLeft(order);
+    const dispatching = /^scheduled/i.test(next) || !!String(payload.installerName ?? '').trim();
+    if (left && (AFTER_PRINTING.test(next) || dispatching)) {
+      throw new AppError('Finish the Print checklist (printed and inspected) before marking this order Ready, Completed or assigning a technician.', 409);
+    }
   }
   if (!next || next === normalizeStatus(order.status) || MANUAL_PIPELINES.includes(order.type)) return '';
   if (/^cancell?ed$/i.test(next) || next === WEATHER_DELAY) return '';

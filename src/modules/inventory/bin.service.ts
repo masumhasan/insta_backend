@@ -11,6 +11,12 @@ const AREA_CODE: Record<string, string> = { repair: 'REPAIR', damaged: 'DAMAGED'
 const HOME_BIN_EDITORS = ['Admin', 'Sign company', 'Warehouse manager'];
 const clean = (v: any, max = 20) => String(v ?? '').trim().toUpperCase().slice(0, max);
 
+/** BIN code prefix: first three letters of the warehouse (of the part in brackets if any), keeping its number: "Warehouse-2 (MAD 2)" -> "MAD2". */
+export const warehouseCode = (name: string) => {
+  const s = (/\(([^)]+)\)/.exec(name)?.[1] || name.replace(/warehouse/gi, '')).toUpperCase();
+  return s.replace(/[^A-Z]/g, '').slice(0, 3) + s.replace(/\D/g, '') || 'WH';
+};
+
 const view = (b: any) => ({ id: String(b._id), warehouse: b.warehouse, rack: b.rack, shelf: b.shelf, bin: b.bin, code: b.code, barcode: b.barcode, kind: b.kind, active: b.active });
 
 export class BinService {
@@ -18,7 +24,7 @@ export class BinService {
   static async ensureAreas(warehouse: string) {
     for (const kind of ['repair', 'damaged'] as BinKind[]) {
       if (await Bin.exists({ warehouse, kind })) continue;
-      const b = new Bin({ warehouse, kind, code: AREA_CODE[kind], barcode: 'tmp' });
+      const b = new Bin({ warehouse, kind, code: `${warehouseCode(warehouse)}-${AREA_CODE[kind]}`, barcode: 'tmp' });
       b.barcode = `BIN-${String(b._id).slice(-8).toUpperCase()}`;
       await b.save().catch((e: any) => { if (e?.code !== 11000) throw e; });
     }
@@ -48,7 +54,7 @@ export class BinService {
     if (!/^[A-Z0-9]+$/.test(rack + shelf + bin)) throw new AppError('Use only letters and numbers for rack, shelf and bin.', 400);
     if (/^\d$/.test(shelf)) shelf = `0${shelf}`;
     if (/^\d$/.test(bin)) bin = `0${bin}`;
-    const code = `${rack}-${shelf}-${bin}`;
+    const code = `${warehouseCode(warehouse)}-${rack}-${shelf}-${bin}`;
     if (await Bin.exists({ warehouse, code })) throw new AppError(`BIN ${code} already exists in ${warehouse}.`, 409);
     const b = new Bin({ warehouse, rack, shelf, bin, code, kind: 'storage', barcode: 'tmp' });
     b.barcode = `BIN-${String(b._id).slice(-8).toUpperCase()}`;
@@ -69,7 +75,7 @@ export class BinService {
   static async findByScan(code: string, warehouse?: string) {
     const v = String(code || '').trim();
     if (!v) throw new AppError('Scan or enter a BIN code.', 400);
-    const bin = await Bin.findOne({ $or: [{ barcode: v.toUpperCase() }, { barcode: v }, ...(warehouse ? [{ warehouse, code: v.toUpperCase() }] : [])] }).lean();
+    const bin = await Bin.findOne({ $or: [{ barcode: v.toUpperCase() }, { barcode: v }, ...(warehouse ? [{ warehouse, code: v.toUpperCase() }, { warehouse, code: `${warehouseCode(warehouse)}-${v.toUpperCase()}` }] : [])] }).lean();
     if (!bin) throw new AppError(`BIN ${v} was not found.`, 404);
     return view(bin);
   }

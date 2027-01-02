@@ -60,6 +60,8 @@ const orderAmountCents = (order: any): number => {
 };
 
 type CardLabel = { brand: string; last4: string };
+/** Stripe sends brands in lower case ('visa'). */
+const cardBrand = (brand?: string) => (brand || 'card').replace(/^./, (c) => c.toUpperCase());
 
 const syncInvoice = (orderNumber: string, set: Record<string, any>) =>
   ClientInvoice.updateOne({ orderId: orderNumber }, { $set: set }).catch(() => undefined);
@@ -151,7 +153,7 @@ export const chargeOrder = async (ref: string, paymentMethodId: string, currentU
   }
   if (!customerId) throw new AppError('There are no saved cards on this account.', 400);
   const pm = await assertOwnedCard(customerId, paymentMethodId);
-  const card: CardLabel = { brand: pm.card?.brand || 'card', last4: pm.card?.last4 || '' };
+  const card: CardLabel = { brand: cardBrand(pm.card?.brand), last4: pm.card?.last4 || '' };
 
   const now = new Date();
   const locked = await Order.findOneAndUpdate(

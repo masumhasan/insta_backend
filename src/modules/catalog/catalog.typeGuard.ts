@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { isValidObjectId } from 'mongoose';
 import { AuthRequest } from '../../middlewares/auth.middleware';
 import { AppError } from '../../utils/apiError';
+import { assertSectionForItems } from '../../middlewares/sectionAccess';
 import { ServiceItem } from './service.model';
 
 /** Item types only some roles may create, edit or delete. Everyone signed in can still read them. */
@@ -23,6 +24,7 @@ export const guardItemType = async (req: AuthRequest, _res: Response, next: Next
         return next(new AppError(`Only ${allowed.join(' / ')} can change ${type.replace('_', ' ')} items.`, 403));
       }
     }
+    assertSectionForItems(req.user, types);
     next();
   } catch (err) {
     next(err);

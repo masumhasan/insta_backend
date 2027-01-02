@@ -5,6 +5,7 @@ import { AppError } from '../../utils/apiError';
 import { assertNoBase64 } from '../../utils/imageGuard';
 import { IN_PRODUCTION, READY_TO_INSTALL, assertDispatchAllowed, pendingStatusFor } from './order.workflow';
 import { createCustomPieceInventory } from './order.designInventory';
+import { printLeft } from './order.printJob';
 
 /**
  * Customer approval of custom printed pieces (`specifications.customItems`, see order.customPrint.ts).
@@ -181,6 +182,7 @@ export async function completeProduction(id: string, actor: Actor) {
   if (!da.productionCompletedAt && order.status !== IN_PRODUCTION) {
     throw new AppError(`Only an order that is In Production can be marked Ready to Install (this one is ${order.status}).`, 409);
   }
+  if (!da.productionCompletedAt && printLeft(order)) throw new AppError('Finish the Print checklist (printed and inspected) first.', 409);
   const inventoryIds = await createCustomPieceInventory(order._id);
   const fresh: any = await findOrder(String(order._id));
   if (!fresh.designApproval.productionCompletedAt) {
@@ -191,10 +193,11 @@ export async function completeProduction(id: string, actor: Actor) {
       inventoryIds,
       history: [...(fresh.designApproval.history || []), historyEntry('ready_to_install', actor)],
     };
-    fresh.status = READY_TO_INSTALL;
+    // Printing is done: the install goes back to the normal queue, ready to be scheduled.
+    fresh.status = pendingStatusFor(fresh.type);
     fresh.markModified('designApproval');
     await fresh.save();
-    await notifyCustomers(fresh, `Custom signs ready (${fresh.orderNumber})`, `Your custom pieces are printed and in your inventory. The order is Ready to Install.`, actor?.name);
+    await notifyCustomers(fresh, `Custom signs ready (${fresh.orderNumber})`, `Your custom pieces are printed and in your inventory. The order can now be scheduled.`, actor?.name);
   }
   return fresh;
 }

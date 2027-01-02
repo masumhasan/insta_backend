@@ -80,6 +80,9 @@ export interface IOrderDocument extends Document {
   paymentOverride?: { by: string; byId: string; role: string; at: Date };
   /** How the Sign Company settled the missing-items replacement fee of a removal (order.replacementFee.ts). */
   replacementFee?: { status: 'Charged' | 'Waived'; amount: number; owed: number; reason: string; by: string; byId: string; at: Date };
+  printProgress?: Record<string, { printed: number; checked: boolean }>;
+  routeStop?: { status: string; due: string; installer: string };
+  routeActivity?: { at: Date; by: string; from?: string; to: string; note?: string }[];
   /** Set when every pull-list item is verified and the order is marked Ready for Install. */
   pullReadyAt?: Date;
   pullReadyBy?: string;
@@ -219,6 +222,11 @@ const orderSchema = new Schema<IOrderDocument>(
     cancelFee: { type: Schema.Types.Mixed },
     paymentOverride: { type: Schema.Types.Mixed },
     replacementFee: { type: Schema.Types.Mixed },
+    /** Route status of the stop and its timeline (route.status.ts); separate from the order status. */
+    /** Print checklist ticks: { <item key>: { printed, checked } } (order.printJob.ts). */
+    printProgress: { type: Schema.Types.Mixed },
+    routeStop: { type: Schema.Types.Mixed },
+    routeActivity: { type: [Schema.Types.Mixed], default: [] },
     pullReadyAt: { type: Date },
     pullReadyBy: { type: String, default: '' },
     installedAt: { type: Date },

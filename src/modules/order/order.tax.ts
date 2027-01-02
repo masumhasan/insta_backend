@@ -4,6 +4,9 @@ import { geocodeAddress } from '../geo/geocode.service';
 export type TaxRegion = { taxRegion: string; state?: string; regionName?: string; taxType: string; taxRate: string | number; isActive: boolean };
 export type TaxRate = { pct: number; flat: number };
 
+/** The address as a place: empty for the "... (no delivery address)" note that pickup / inventory print orders carry. */
+export const realAddress = (address: unknown) => String(address || '').trim().replace(/^.*\(no delivery address\)$/, '');
+
 export const US_STATES: Record<string, string> = {
   AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia',
   FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana',
@@ -61,7 +64,7 @@ export const usesTaxRegions = (regions: unknown): regions is TaxRegion[] => Arra
  */
 export async function taxForAddress(regions: TaxRegion[], address: unknown): Promise<TaxRate> {
   const active = regions.filter((r) => isConfigured(r) && r.isActive && Number.isFinite(Number(r.taxRate)) && Number(r.taxRate) > 0);
-  const text = String(address || '').trim();
+  const text = realAddress(address);
   let state = text ? stateFromAddress(text) : '';
   let county = '';
   let city = '';

@@ -2,6 +2,9 @@ import { Inventory } from './inventory.model';
 import { User } from '../auth/user.model';
 import { AppError } from '../../utils/apiError';
 import { canonicalItemType } from './inventory.categories';
+import { Bin } from './bin.model';
+import { warehouseCode } from './bin.service';
+import { WarehouseService } from '../catalog/warehouse.service';
 
 const MAX_ROWS = 1000;
 const text = (v: unknown) => String(v ?? '').trim();
@@ -10,7 +13,8 @@ const text = (v: unknown) => String(v ?? '').trim();
  * Turns one CSV row into the payload `createInventoryItem` takes. Columns (the downloadable template lists them all):
  * product, itemType, size, ownerType (Agent | Office | Sign company), ownerEmail, postType ("Hanging Post|Slider Post"),
  * available, installed, unitPrice, rentalPrice, installPrice, removalPrice, swapPrice, replacementCost, location, office,
- * barcode, color, material, notes, riderSlots, imageUrl (required: every new item needs a photo, as an https link).
+ * barcode, color, material, notes, riderSlots, imageUrl (required: every new item needs a photo, as an https link),
+ * bin (optional Home BIN code in that row's warehouse).
  * Older files with name / type / qty / agent still work.
  */
 const rowPayload = async (r: any) => {
@@ -48,6 +52,16 @@ const rowPayload = async (r: any) => {
   return payload;
 };
 
+/** The Home BIN named in a row (with or without the warehouse prefix), or null when the cell is empty. */
+const rowBin = async (r: any, location: string) => {
+  const typed = text(r.bin).toUpperCase();
+  if (!typed) return null;
+  const warehouse = location || (await WarehouseService.defaultWarehouseName());
+  const bin = await Bin.findOne({ warehouse, kind: 'storage', active: true, code: { $in: [typed, `${warehouseCode(warehouse)}-${typed}`] } }).lean();
+  if (!bin) throw new AppError(`There is no shelf BIN ${typed} in ${warehouse}`, 400);
+  return bin;
+};
+
 /**
  * Imports CSV rows as inventory items, all or nothing: when a row is wrong, the rows already added are removed again
  * and the error names the row, so the file can be fixed and uploaded again without duplicates.
@@ -60,7 +74,11 @@ export async function importInventoryRows(rows: any[], create: (payload: any) =>
   const created: string[] = [];
   for (const { r, line } of valid) {
     try {
-      created.push((await create(await rowPayload(r)))._id);
+      const payload = await rowPayload(r);
+      const bin = await rowBin(r, text(payload.location));
+      const id = (await create(payload))._id;
+      created.push(id);
+      if (bin) await Inventory.updateOne({ _id: id }, { $set: { homeBinId: String(bin._id), homeBinCode: bin.code, shelveNo: bin.code } });
     } catch (err: any) {
       if (created.length) await Inventory.deleteMany({ _id: { $in: created } });
       throw new AppError(`Row ${line}: ${String(err?.message || 'could not be imported').replace(/\.$/, '')}. Nothing was imported.`, err?.statusCode || 400);

@@ -1,5 +1,6 @@
 import { AppError } from '../../utils/apiError';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
+import { assertSectionForRole } from '../../middlewares/sectionAccess';
 
 type Actor = { _id?: any; id?: string; role?: string } | undefined;
 
@@ -32,6 +33,7 @@ export function assertCanList(actor: Actor, query: { parentAgentId?: string; rol
 /** Throws unless the actor may create/edit/delete a user of `targetRole` (owned by `targetParentId`). */
 export function assertCanManage(actor: Actor, targetRole: string, targetParentId?: string | string[], action = 'manage') {
   if (!actor) throw new AppError('Authentication required.', 401);
+  assertSectionForRole(actor, targetRole, action);
   if (isStaff(actor)) {
     // Only an Admin may create or change Admin accounts.
     if (norm(targetRole) === 'admin' && norm(actor.role) !== 'admin') throw new AppError('Only an Admin can manage Admin accounts.', 403);

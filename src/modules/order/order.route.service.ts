@@ -10,18 +10,25 @@ import { fieldLastDay, fieldDayStart, inFieldWindow, WAITING_FOR_REMOVAL } from 
 import { getReschedulePolicy } from './order.reschedulePolicy';
 import { withChecklists } from './order.checklist';
 import { needsPullList } from './order.workflow';
+import { CALLED_OFF, routeStatusOf } from './route.status';
 
 const FIELD_ROLES = ['Installer', 'Photographer'];
 const GENERATE_MODES = ['optimize', 'shortest', 'fastest'];
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Orders on a route. Orders finished today stay on it (shown green) so the day's progress is visible; Cancelled never. An older
-// Installed / Removed one is history, and an install that is "... Down" only waits for its removal order (that order is the stop).
+// Orders on a route. Orders finished or cancelled today stay on it so the day's progress is visible (a cancelled one only if it
+// had a technician). An older Installed / Removed one is history, and an install that is "... Down" only waits for its removal order (that order is the stop).
 async function routeOrderFilter(installer: string, fieldUser?: any) {
   const { timezone } = await getReschedulePolicy();
   const filter: any = {
     $and: [
-      { $or: [{ status: { $nin: ['Installed', 'Removed', 'Completed', 'Cancelled'] } }, { status: { $in: ['Installed', 'Removed', 'Completed'] }, updatedAt: { $gte: fieldDayStart(timezone) } }] },
+      {
+        $or: [
+          { status: { $nin: ['Installed', 'Removed', 'Completed', 'Cancelled'] } },
+          { status: { $in: ['Installed', 'Removed', 'Completed'] }, updatedAt: { $gte: fieldDayStart(timezone) } },
+          { status: 'Cancelled', installerEmail: { $nin: ['', null] }, updatedAt: { $gte: fieldDayStart(timezone) } },
+        ],
+      },
       { $nor: [WAITING_FOR_REMOVAL] },
     ],
   };
@@ -90,6 +97,11 @@ export class OrderRouteService {
    * Order numbers in route order, so the Dispatch Board can be paged in the database: saved routes first, then the rest by distance.
    * shortcut: no geocoding or road lookups here; an order without saved coordinates is placed by area until the Routing page has pinned it.
    */
+  static async savedSequence(installerEmail: unknown): Promise<string[] | null> {
+    const saved = await SavedRoute.findOne({ installerEmail: String(installerEmail || '').toLowerCase() }).select('orderNumbers').lean();
+    return saved?.orderNumbers?.length ? saved.orderNumbers : null;
+  }
+
   static async routeSequence(installer = 'all'): Promise<string[]> {
     const { filter } = await routeOrderFilter(installer.trim());
     const [orders, warehouses, routes] = await Promise.all([
@@ -134,7 +146,7 @@ export class OrderRouteService {
       const dayStart = fieldDayStart(timezone);
       orders = orders.filter((o: any) => inFieldWindow(o, lastDay, dayStart));
       // The day starts with the pull list: every order still to do has to be Ready for Transit before the route opens.
-      const open = (await withChecklists(orders)).filter((o: any) => needsPullList(o) && o.pullList?.length && !o.pullReadyAt && !['Installed', 'Removed', 'Completed', 'On Hold', 'Delayed by Weather'].includes(o.status));
+      const open = (await withChecklists(orders)).filter((o: any) => needsPullList(o) && o.pullList?.length && !o.pullReadyAt && !['Installed', 'Removed', 'Completed', 'Cancelled', 'On Hold', 'Delayed by Weather'].includes(o.status) && !CALLED_OFF.includes(routeStatusOf(o)));
       if (open.length) throw new AppError(`Finish the pull list and mark it Ready for Transit before viewing your route (${open.map((o: any) => o.orderNumber).join(', ')}).`, 409);
     }
     const chosen = (w: any) => w._id.toString() === query.warehouseId;

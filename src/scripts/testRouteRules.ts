@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { optimizeRouteWaypoints } from '../modules/order/route.helper';
 import { applySaved, groupBySavedRoute, markEnRoute } from '../modules/order/route.saved';
+import { routeStatusOf, stopStamp } from '../modules/order/route.status';
 import { isWaitingForRemoval, inFieldWindow } from '../modules/order/order.query';
 
 // Saved routes and technician work lists (offline).
@@ -25,6 +26,14 @@ assert.equal(stopsOf([orders[0], { ...orders[1], dueDate: 'Rush' }], 'fastest')[
 
 const driven = stopsOf([{ ...orders[0], status: 'Installed' }, { ...orders[1], status: 'On Hold' }, orders[2]], 'manual');
 assert.deepEqual(markEnRoute(driven).map((w) => !!w.enRoute), [false, false, true], 'en route moves past finished and held stops');
+
+const stop = (o: any, status: string) => ({ ...o, routeStop: stopStamp(o, status) });
+const marked = (list: any[]) => markEnRoute(stopsOf(list, 'manual')).map((w) => !!w.enRoute);
+assert.deepEqual(marked([stop(orders[0], 'Rescheduled'), orders[1], orders[2]]), [false, true, false], 'a called off stop is skipped');
+assert.deepEqual(marked([orders[0], stop(orders[1], 'In Progress'), orders[2]]), [false, true, false], 'the stop being worked on is the current one');
+assert.equal(routeStatusOf(orders[0]), 'Upcoming');
+assert.equal(routeStatusOf({ ...stop(orders[0], 'Canceled'), dueDate: '2027-02-01' }), 'Upcoming', 'a new date is a new visit');
+assert.equal(routeStatusOf({ ...stop(orders[0], 'Arrived'), status: 'Installed' }), 'Completed');
 
 assert.equal(isWaitingForRemoval({ type: 'Installation', status: 'Pending Down' }), true);
 assert.equal(isWaitingForRemoval({ type: 'Removal', status: 'Scheduled Down' }), false, 'the removal itself stays');

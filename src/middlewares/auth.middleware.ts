@@ -6,6 +6,7 @@ import { User, IUserDocument } from '../modules/auth/user.model';
 import { signInState, SIGN_IN_REFUSED } from '../modules/auth/account.status';
 import { runAsPlatform, setRequestCompany } from '../modules/tenant/context';
 import { companyOfRequest } from '../modules/tenant/companies';
+import { enforceSections } from './sectionAccess';
 
 /** A token names one account, whichever company it belongs to. */
 const accountById = (id: string) => runAsPlatform(() => User.findById(id));
@@ -27,7 +28,7 @@ export interface AuthRequest extends Request {
 
 export const authenticate = async (
   req: AuthRequest,
-  _res: Response,
+  res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
@@ -58,16 +59,21 @@ export const authenticate = async (
     const state = signInState(user.status);
     if (state !== 'active') return next(new AppError(SIGN_IN_REFUSED[state], 403));
 
+    // "User Access" toggles live on Admin accounts; an acting Admin keeps their own limits.
+    let limits = user.role === 'Admin' ? user.permissions : undefined;
     if (decoded.imp) {
       const admin = await accountById(decoded.imp);
       if (!admin || admin.role !== 'Admin' || admin.status === 'blocked') {
         return next(new AppError('The acting session is no longer valid.', 401));
       }
       req.impersonatedBy = decoded.imp;
+      limits = admin.permissions;
     }
 
     await useCompanyOf(req, user);
+    user.$locals.limits = limits;
     req.user = user;
+    enforceSections(req, res);
     next();
   } catch (error: any) {
     if (error instanceof AppError) return next(error);

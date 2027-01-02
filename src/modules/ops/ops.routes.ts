@@ -1,7 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { authenticate } from '../../middlewares/auth.middleware';
 import { authorizeRoles, STAFF_ROLES } from '../../middlewares/roleGuard.middleware';
-import { requirePermission } from '../../middlewares/permission.middleware';
 import {
   getSetting,
   upsertSetting,
@@ -41,8 +40,8 @@ const reviewAuthors = authorizeRoles('Agent', 'Team Lead', 'Office Manager');
 router.get('/reviews/mine', reviewAuthors, getMyReview);
 router.put('/reviews/mine', reviewAuthors, saveMyReview);
 
-// Reviews management (unpublished drafts included) is staff-only; Admins also need the settings.reviews permission.
-const reviewManagers = [staffOnly, requirePermission('settings.reviews')];
+// Reviews management (unpublished drafts included) is staff-only; the settings.reviews toggle is in middlewares/sectionAccess.ts.
+const reviewManagers = [staffOnly];
 router.get('/reviews', reviewManagers, getReviews);
 router.post('/reviews', reviewManagers, createReview);
 router.patch('/reviews/:id', reviewManagers, updateReview);

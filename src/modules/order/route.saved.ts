@@ -1,8 +1,10 @@
 import type { RouteWaypoint } from './route.helper';
+import { ACTIVE_ROUTE_STATUSES, CALLED_OFF } from './route.status';
 
 /** Pure rules for saved routes (no database), checked by scripts/testRouteRules.ts. */
 
-export const ROUTE_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#db2777', '#854d0e'];
+// No greens or teals: the road map is green and blue, so such a line disappears into it.
+export const ROUTE_COLORS = ['#2563eb', '#dc2626', '#9333ea', '#ea580c', '#db2777', '#d946ef', '#1e293b', '#854d0e'];
 export const UNASSIGNED_COLOR = '#6b7280';
 
 export interface SavedOrderList {
@@ -34,9 +36,10 @@ export function groupBySavedRoute(orders: any[], routes: SavedOrderList[]) {
   return { groups, rest: orders.filter((o) => !taken.has(o)) };
 }
 
-/** The stop the technician is driving to: the first one on the route that is neither finished nor held. */
+/** The stop the technician is on: the one they marked, else the first that is not finished, called off or held. */
 export function markEnRoute(waypoints: RouteWaypoint[]) {
-  const next = waypoints.find((w) => w.type === 'stop' && !w.parentId && !w.isDone && !/^(on hold|delayed|waiting on payment)/i.test(String(w.status || '')));
+  const open = waypoints.filter((w) => w.type === 'stop' && !w.parentId && !w.isDone && !CALLED_OFF.includes(w.routeStatus || '') && !/^(on hold|delayed|waiting on payment)/i.test(String(w.status || '')));
+  const next = open.find((w) => ACTIVE_ROUTE_STATUSES.includes(w.routeStatus || '')) || open[0];
   if (next) next.enRoute = true;
   return waypoints;
 }

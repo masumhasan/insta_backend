@@ -288,7 +288,6 @@ export class OrderLifecycleService {
       if (missing > 0) throw new AppError('Resolve the items flagged missing before marking the order ready.', 400);
       order.pullReadyAt = new Date();
       order.pullReadyBy = user?.name || '';
-      if (order.type === 'Sign Printing' && order.status === 'In Production') order.status = 'Ready for Install';
     } else if (payload.readyForInstall === false || unverified > 0 || missing > 0) {
       order.pullReadyAt = undefined;
       order.pullReadyBy = '';

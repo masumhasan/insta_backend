@@ -33,6 +33,8 @@ import { getPulls } from './order.pulls';
 import { addPhotoTag, getPhotoTags, setPhotoCategory } from './order.photoTags';
 import { transferInstalledOrders } from './order.transfer';
 import { checkAddress } from './order.addressCheck';
+import { setRouteStatus } from './order.routeStatus';
+import { setPrintProgress } from './order.printProgress';
 import { markProductionComplete, respondDesignApproval, uploadDesignProof } from './order.designApproval.controller';
 
 const router = Router();
@@ -63,6 +65,8 @@ router.post('/', createOrder);
 router.get('/replacement-fees', authorizeRoles(...STAFF_ROLES), listReplacementFees);
 router.get('/:id', getOrderById);
 router.patch('/:id', updateOrder);
+// Route status of a stop: the technician on their own stops, staff on any (order.routeStatus.ts).
+router.patch('/:id/route-status', authorizeRoles(...STAFF_ROLES, 'Installer', 'Photographer'), setRouteStatus);
 router.delete('/:id', authorizeRoles('Admin', 'Sign company'), deleteOrder);
 // Customers cannot cancel; they ask, and staff cancel (with or without a fee) or decline (order.cancelRequest.ts).
 router.post('/:id/cancel-request', authorizeRoles('Agent', 'Assistant', 'Team Lead'), requestCancellation);
@@ -70,6 +74,7 @@ router.post('/:id/cancel-request/decline', authorizeRoles(...STAFF_ROLES), decli
 // Custom design approval (order.designApproval.ts): the customer answers, staff send proofs and finish production.
 router.post('/:id/design-approval', authorizeRoles('Agent', 'Assistant', 'Team Lead'), respondDesignApproval);
 router.post('/:id/design-proof', authorizeRoles(...STAFF_ROLES), uploadDesignProof);
+router.patch('/:id/print-progress', authorizeRoles(...STAFF_ROLES), setPrintProgress);
 router.patch('/:id/production-complete', authorizeRoles(...STAFF_ROLES), markProductionComplete);
 // Internal notes with @mentions (staff only; see order.notes.ts).
 router.get('/:id/notes', authorizeRoles(...STAFF_ROLES), getOrderNotes);

@@ -1,5 +1,6 @@
 import { ServiceItem } from '../catalog/service.model';
 import { geocodeAddress } from '../geo/geocode.service';
+import { realAddress } from './order.tax';
 
 export type TravelArea = { name: string; lat: number; lng: number; radiusMiles: number; charges: { toMiles: number; fee: number }[] };
 export type TravelFee = { fee: number; miles: number; areaName: string };
@@ -47,7 +48,7 @@ async function loadAreas(): Promise<TravelArea[]> {
 /** Travel fee for a property address. Zero (never an error) when there is no area, no pin for the address, or the geocoder is slow. */
 export async function travelFeeForAddress(address: unknown): Promise<TravelFee> {
   const text = String(address || '').trim();
-  if (!text) return NO_TRAVEL_FEE;
+  if (!realAddress(text)) return NO_TRAVEL_FEE;
   const areas = await loadAreas();
   if (!areas.length) return NO_TRAVEL_FEE;
   const g = await Promise.race([geocodeAddress(text), new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500))]).catch(() => null);

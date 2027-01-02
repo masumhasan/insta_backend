@@ -1,4 +1,5 @@
 import { googleEnabled, googleRoute, RoadRoute } from '../geo/google.service';
+import { routeStatusOf, routeActivityOf } from './route.status';
 
 export interface RouteWaypoint {
   id: string;
@@ -29,6 +30,9 @@ export interface RouteWaypoint {
   /** the technician's colour */
   color?: string;
   enRoute?: boolean;
+  /** route.status.ts */
+  routeStatus?: string;
+  activity?: { at: Date; by: string; to: string; note?: string }[];
   /** added after the route was saved */
   isNew?: boolean;
 }
@@ -147,6 +151,8 @@ export function optimizeRouteWaypoints(params: {
       orderType: o.type || 'Installation',
       status: o.status || 'Pending',
       isDone: /^(installed|removed|completed)$/i.test(String(o.status || '')),
+      routeStatus: routeStatusOf(o),
+      activity: routeActivityOf(o),
       dueDate: o.dueDate || 'Standard',
       installerName: o.installerName || 'Unassigned',
       installerEmail: o.installerEmail || '',

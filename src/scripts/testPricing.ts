@@ -4,7 +4,7 @@ import { computeTotals, DEFAULT_PRICING, withExtraCharge } from '../modules/orde
 import { customPrintPrice, itemFeeOf, normalizeSize, setupTotal } from '../modules/order/order.postMath';
 import { computeSlots, toMinutes } from '../modules/ops/ops.availability';
 import { bestDiscount } from '../modules/order/order.discounts';
-import { cityMatches, stateFromAddress, taxForAddress, usesTaxRegions } from '../modules/order/order.tax';
+import { cityMatches, realAddress, stateFromAddress, taxForAddress, usesTaxRegions } from '../modules/order/order.tax';
 import { travelFeeFromAreas, NO_TRAVEL_FEE } from '../modules/order/order.travel';
 import { payoutLines } from '../modules/invoice/technicianPayout.service';
 
@@ -178,4 +178,6 @@ assert.ok(!cityMatches('Madison', '104 Southside Square, Huntsville, AL 35801'))
   assert.equal(none.creditCardFee, 0); // fee off: card line hidden
   assert.equal(none.totalAmount, 20);
   console.log('tax regions OK');
+  assert.equal(realAddress('Add to Inventory (no delivery address)'), '', 'a print order kept in stock has no place to tax or geocode');
+  assert.equal(realAddress(' 12 Oak St, Dallas, TX '), '12 Oak St, Dallas, TX');
 })();

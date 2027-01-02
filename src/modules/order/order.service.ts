@@ -1,3 +1,4 @@
+import { routeStatusOf } from './route.status';
 import { assertSignCompanyCanEdit, requirePaymentOrInvoiceLater } from './order.lock';
 import { assertTechnicianFits } from './order.technician';
 import { Order } from './order.model';
@@ -11,7 +12,8 @@ import { assertNoBase64 } from '../../utils/imageGuard';
 import { isStaff } from '../../middlewares/roleGuard.middleware';
 import { priceCustomerOrder } from './order.pricing';
 import { legacyPostKeys, priceInstallExtras, resolvePostSetups } from './order.postSetups';
-import { assertFieldStatusChange, assertStaffStatusChange, WEATHER_DELAY, scheduledStatusFor, normalizeStatus, isFieldUser, nextStatuses, pendingStatusFor, assertDispatchAllowed, READY_TO_INSTALL } from './order.workflow';
+import { assertFieldStatusChange, assertStaffStatusChange, WEATHER_DELAY, scheduledStatusFor, normalizeStatus, isFieldUser, nextStatuses, pendingStatusFor, assertDispatchAllowed } from './order.workflow';
+import { printItemsOf, printLeft, printStatusLabel, READY_FOR_DELIVERY } from './order.printJob';
 import { assertDesignOrderEdit, formatDesignApproval, hasCustomItems, newDesignApproval, notifyDesignRequested } from './order.designApproval';
 import { Coupon } from '../catalog/coupon.model';
 import { assertDueDate, canRescheduleFor, completedAtOf, computeDaysInField } from './order.dates';
@@ -82,7 +84,7 @@ export interface IGetOrdersQuery {
 const DONE = 'installed|removed|completed|delivered|added to inventory';
 const STATUS_GROUPS: Record<string, string> = {
   open: `^(?!(${DONE}|cancell?ed)$)`,
-  pending: '^(pending( up| down)?|ready to install|in production|processing|ready)$',
+  pending: '^(pending( up| down)?|ready to install|in production|quality check|processing|ready|ready for pickup / delivery)$',
   scheduled: '^(scheduled|assigned)( up| down)?$',
   on_hold: '^(on hold|waiting on payment|delayed by weather)$',
   completed: `^(${DONE})$`,
@@ -113,6 +115,7 @@ const STATUS_FILTER_MAP: Record<string, string> = {
   completed: 'Completed',
   processing: 'Processing',
   ready: 'Ready',
+  quality_check: 'Quality Check',
   delivered: 'Delivered',
 };
 
@@ -234,6 +237,7 @@ const formatOrder = (o: any) => ({
   status: normalizeStatus(o.status) || 'Pending Up', // legacy "Assigned ..." reads as Scheduled
   installerName: o.installerName || '',
   installerEmail: o.installerEmail || '',
+  routeStatus: routeStatusOf(o),
   installerId: o.installerId || '',
   // Proof photos only; the customer's property overview photo is sent separately for the Order Info tab.
   photos: fieldPhotos(o),
@@ -255,6 +259,8 @@ const formatOrder = (o: any) => ({
   extraCharges: Array.isArray(o.extraCharges) ? o.extraCharges : [],
   amountSettled: Number(o.amountSettled) || 0,
   designApproval: formatDesignApproval(o.designApproval),
+  printItems: printItemsOf(o),
+  statusLabel: printStatusLabel(o),
   createdAt: o.createdAt ? new Date(o.createdAt).toISOString() : undefined,
 });
 
@@ -416,7 +422,9 @@ export class OrderService {
     // Sorting and the startDate/endDate range (on the order, due or completed date) live in order.query.ts.
     const reschedulePolicy = await getReschedulePolicy();
     const fieldWindow = ['Installer', 'Photographer'].includes(currentUser?.role) ? fieldVisibleClause(fieldLastDay(reschedulePolicy.timezone), fieldDayStart(reschedulePolicy.timezone)) : null;
-    const sequence = query.sortBy === 'route' && isStaff(currentUser) ? await OrderRouteService.routeSequence(query.installerName || 'all') : null;
+    let sequence = query.sortBy === 'route' && isStaff(currentUser) ? await OrderRouteService.routeSequence(query.installerName || 'all') : null;
+    // A technician's own list follows the route the Sign Company saved for them; orders not on it come after, newest first.
+    if (fieldWindow && !query.sortBy) sequence = await OrderRouteService.savedSequence(currentUser.email);
     // The dispatch board (sorted by route) is a technician work list too, so it drops installs waiting for their removal.
     const workList = fieldWindow || (sequence ? { $nor: [WAITING_FOR_REMOVAL] } : null);
     const { orders, total } = await listOrders(filter, query.date ? { ...query, startDate: '', endDate: '' } : query, skip, limit, workList, sequence);
@@ -795,7 +803,7 @@ export class OrderService {
       order.installerName = '';
       order.installerEmail = '';
       order.installerId = '';
-      if (/^(assigned|scheduled)/i.test(order.status)) order.status = order.designApproval?.productionCompletedAt ? READY_TO_INSTALL : pendingStatusFor(order.type);
+      if (/^(assigned|scheduled)/i.test(order.status)) order.status = order.type === 'Sign Printing' && !printLeft(order) ? READY_FOR_DELIVERY : pendingStatusFor(order.type);
       await order.save();
       return { id: order.orderNumber, status: order.status, installerName: '' };
     }

@@ -55,19 +55,23 @@ export async function runDesignChecks(call: Call, check: Check, who: Record<stri
   await call({ who: 'Agent', method: 'POST', path: `${path}/design-approval`, body: { action: 'approve' }, expect: 409, note: 'already approved' });
   await call({ who: 'Admin', method: 'PATCH', path: `${path}/assign`, body: assign, expect: 409, note: 'installer while In Production' });
 
+  await call({ who: 'Admin', method: 'PATCH', path: `${path}/production-complete`, expect: 409, note: 'print checklist not ticked' });
+  await call({ who: 'Agent', method: 'PATCH', path: `${path}/print-progress`, body: { key: 'custom-0', printed: 1 }, expect: 403, note: 'customers cannot tick the print checklist' });
+  await call({ who: 'Admin', method: 'PATCH', path: `${path}/print-progress`, body: { key: 'custom-0', checked: true }, expect: 400, note: 'inspected before printed' });
+  await call({ who: 'Admin', method: 'PATCH', path: `${path}/print-progress`, body: { key: 'custom-0', printed: 1, checked: true }, expect: 200 });
   await call({ who: 'Admin', method: 'PATCH', path: `${path}/production-complete`, expect: 200 });
   await call({ who: 'Admin', method: 'PATCH', path: `${path}/production-complete`, expect: 200, note: 'second call creates nothing' });
   const count = await Inventory.countDocuments({ product: PIECE, ownerId: String(agent._id) });
   saved = await Order.findById(id).lean();
-  check(count === 1 && saved?.status === 'Ready to Install' && !!saved?.specifications?.customItems?.[0]?.inventoryId,
-    `Ready to Install creates the agent's inventory item exactly once (${count} item(s), status ${saved?.status})`);
+  check(count === 1 && saved?.status === 'Pending Up' && !!saved?.specifications?.customItems?.[0]?.inventoryId,
+    `finishing production creates the agent's inventory item exactly once (${count} item(s), status ${saved?.status})`);
   const res = await call({ who: 'Agent', method: 'GET', path: '/inventory?ownedOnly=true', expect: 200 });
   const rows: any[] = res ? ((await res.json()) as any).data || [] : [];
   check(rows.some((r) => r.product === PIECE), "the custom piece shows in the agent's own inventory");
   if (installer) {
-    await call({ who: 'Admin', method: 'PATCH', path: `${path}/assign`, body: assign, expect: 200, note: 'installer once Ready to Install' });
+    await call({ who: 'Admin', method: 'PATCH', path: `${path}/assign`, body: assign, expect: 200, note: 'installer once the print job is ready' });
     saved = await Order.findById(id).lean();
-    check(saved?.status === 'Scheduled Up', `assigning after Ready to Install moves the order to Scheduled Up (got ${saved?.status})`);
+    check(saved?.status === 'Scheduled Up', `assigning after printing is finished moves the order to Scheduled Up (got ${saved?.status})`);
   }
 }
 

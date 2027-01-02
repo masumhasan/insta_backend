@@ -1,6 +1,4 @@
-import { Response, NextFunction } from 'express';
-import { AuthRequest } from './auth.middleware';
-import { AppError } from '../utils/apiError';
+const LEGACY_KEYS: Record<string, string> = { 'settings.technician-charge': 'items-pricing.installer-charge', 'settings.make-admin': 'make-admin' };
 
 /**
  * Per-admin permissions are stored on the user as `{ [key]: boolean }`, where a key is a section
@@ -13,18 +11,8 @@ export const hasPermission = (permissions: unknown, key: string): boolean => {
   const perms = permissions as Record<string, boolean>;
   if (Object.keys(perms).length === 0) return true;
   if (perms[key] === false) return false;
+  // A renamed subsection keeps the answer saved under its old key until it is saved again.
+  if (perms[key] === undefined && perms[LEGACY_KEYS[key]] === false) return false;
   const section = key.split('.')[0];
   return perms[section] !== false;
-};
-
-/** Enforces an admin permission on the API (only applies to role "Admin"; other roles use role guards). */
-export const requirePermission = (key: string, ...legacyKeys: string[]) => {
-  return (req: AuthRequest, _res: Response, next: NextFunction): void => {
-    if (!req.user) return next(new AppError('Unauthorized. Please authenticate first.', 401));
-    if (req.user.role !== 'Admin') return next();
-    if ([key, ...legacyKeys].some((k) => !hasPermission(req.user!.permissions, k))) {
-      return next(new AppError('You do not have permission to access this section.', 403));
-    }
-    next();
-  };
 };
