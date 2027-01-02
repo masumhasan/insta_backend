@@ -61,6 +61,14 @@ const stops = (plan: any) => plan.waypoints.filter((w: any) => w.type === 'stop'
   const unset = await OrderRouteService.getRoutePlan({ mode: 'optimize' }, { role: 'Installer', _id: 'u1', email: 'a@x.com' });
   assert.deepEqual(stops(unset), ['-:#1', '-:#2']);
 
+  const held: any = { ...order('#4', 32.8, 'a@x.com'), status: 'Waiting on Payment', paymentStatus: 'Unpaid', paymentMethod: 'credit_card' };
+  orders.push(held);
+  routes = [{ installerEmail: 'a@x.com', orderNumbers: ['#4', '#2', '#1'] }];
+  assert.deepEqual(stops(await OrderRouteService.getRoutePlan({ installer: 'a@x.com' }, admin)), ['1:#2', '2:#1'], 'waiting on payment: off the route');
+  assert.ok(!(await OrderRouteService.routeSequence('a@x.com')).includes('#4'));
+  held.paymentStatus = 'Paid';
+  assert.deepEqual(stops(await OrderRouteService.getRoutePlan({ installer: 'a@x.com' }, admin)), ['1:#4', '2:#2', '3:#1'], 'paid: back in its saved place');
+
   console.log('route plan ok');
   process.exit(0);
 })().catch((e) => {

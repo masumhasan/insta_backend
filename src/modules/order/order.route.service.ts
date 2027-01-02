@@ -10,6 +10,7 @@ import { fieldLastDay, fieldDayStart, inFieldWindow, WAITING_FOR_REMOVAL } from 
 import { getReschedulePolicy } from './order.reschedulePolicy';
 import { withChecklists } from './order.checklist';
 import { needsPullList } from './order.workflow';
+import { isOnPaymentHold } from './order.lock';
 import { CALLED_OFF, routeStatusOf } from './route.status';
 
 const FIELD_ROLES = ['Installer', 'Photographer'];
@@ -105,11 +106,11 @@ export class OrderRouteService {
   static async routeSequence(installer = 'all'): Promise<string[]> {
     const { filter } = await routeOrderFilter(installer.trim());
     const [orders, warehouses, routes] = await Promise.all([
-      Order.find(filter).sort({ createdAt: 1 }).select('orderNumber address dueDate installerEmail specifications').lean(),
+      Order.find(filter).sort({ createdAt: 1 }).select('orderNumber address dueDate installerEmail specifications status paymentStatus paymentMethod').lean(),
       Warehouse.find().sort({ createdAt: 1 }).lean(),
       SavedRoute.find().sort({ installerEmail: 1 }).lean(),
     ]);
-    const { groups, rest } = groupBySavedRoute(orders, routes);
+    const { groups, rest } = groupBySavedRoute(orders.filter((o) => !isOnPaymentHold(o)), routes);
     const byDistance = optimizeRouteWaypoints({ warehouses, orders: rest, mode: 'optimize' }).waypoints.filter((w) => w.type === 'stop' && !w.parentId);
     return [...groups.flatMap((g) => g.sorted.map((o: any) => String(o.orderNumber))), ...byDistance.map((w) => String(w.orderNumber))];
   }
@@ -140,7 +141,8 @@ export class OrderRouteService {
     if (!isField && installer === 'none') return { ...base(), waypoints: [], routePath: [], routes: [], summary: empty, saved: false };
 
     const { filter, timezone } = await routeOrderFilter(installer, isField ? currentUser : undefined);
-    let orders: any[] = await Order.find(filter).sort({ createdAt: 1 }).lean();
+    // Waiting on payment: off the route until paid (or set to Invoice Later). A saved route keeps its place.
+    let orders: any[] = (await Order.find(filter).sort({ createdAt: 1 }).lean()).filter((o) => !isOnPaymentHold(o));
     if (isField) {
       const lastDay = fieldLastDay(timezone);
       const dayStart = fieldDayStart(timezone);
